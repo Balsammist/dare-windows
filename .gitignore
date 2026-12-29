@@ -1,0 +1,10 @@
+/build/
+/evidence/
+/private/
+*.log
+*.zip
+*.conf
+.env
+__pycache__/
+*.py[cod]
+*.key

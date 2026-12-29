@@ -1,0 +1,1899 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtQuick.Shapes
+import QtQuick.Dialogs as Dialogs
+
+ApplicationWindow {
+    id: app
+    visible: false
+    onClosing: function(event) {
+        if (Qt.platform.os !== "windows") return
+        event.accepted=false
+        backend.closeWindow()
+    }
+    width: 1064; height: 742
+    minimumWidth: 600; minimumHeight: 480
+    title: "Dare"
+    color: "#111318"
+    font.family: "Roboto"
+    property int page: 0
+    property bool reduceMotion: backend.reduceMotion()
+    onActiveChanged: if (active) {
+        reduceMotion=backend.reduceMotion()
+        backend.syncLogin()
+    }
+    property int probePathIndex: 0
+    property int probeServiceIndex: 0
+    readonly property var probeServices: ["Все","Telegram","Discord","OpenAI","YouTube"]
+    readonly property var portNames: ["Общий порт","Только Tor","Только WARP"]
+    function portRequirement(index) {
+        if (index===1 && !cfg.tor) return "Для этого порта включите Tor."
+        if (index===2) {
+            if (!cfg.profiles[0] && !cfg.profiles[1]) return "Добавьте профиль WARP."
+            if (!cfg.warp) return "Для этого порта включите WARP."
+        }
+        return ""
+    }
+    property bool expanded: width >= 960
+    readonly property int pad: width >= 840 ? 24 : 16
+    readonly property color primary: "#aec7ff"
+    readonly property color inkPrimary: "#102e60"
+    readonly property color secondaryContainer: "#394760"
+    readonly property color inkSecondary: "#d9e3ff"
+    readonly property color surface: "#111318"
+    readonly property color container: "#1d2027"
+    readonly property color high: "#282a32"
+    readonly property color ink: "#e2e2eb"
+    readonly property color subtle: "#c4c6d0"
+    readonly property color outline: "#444751"
+    readonly property color mint: "#94d5c6"
+    readonly property color warning: "#ffb4ab"
+    readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
+    readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
+    readonly property var glyphs: ["\ue88a","torproject","cloudflare","\ueacd","\ueaa2","\ue8b8"]
+    readonly property var cfg: backend.config
+    readonly property var net: backend.network
+    readonly property bool online: net.phase==="online"
+    readonly property bool busy: net.phase==="starting" || net.phase==="recovering"
+    readonly property int columnWidth: Math.min(1120,main.width-pad*2)
+    function toast(msg) {
+        if (portsDialog.visible && portsDialog.submitting) { portsDialog.message=msg; return }
+        snackText.text=msg; snack.open(); hideSnack.restart()
+    }
+    function navigate(i) { app.page=i; scroll.contentItem.contentY=0 }
+    onPageChanged: scroll.contentItem.contentY=0
+    onActiveFocusItemChanged: {
+        const item=activeFocusItem
+        if (!item || !scroll || !active || !item.activeFocusOnTab) return
+        let root=item
+        while (root && root!==active) root=root.parent
+        if (!root) return
+        const view=scroll.contentItem
+        const y=item.mapToItem(view.contentItem,0,0).y
+        if (y<view.contentY || y+item.height>view.contentY+view.height)
+            view.contentY=Math.max(0,Math.min(y-12,view.contentHeight-view.height))
+    }
+    function historySettings() {
+        navigate(5)
+        active.item.showHistory()
+    }
+    function inspectHost(host) {
+        app.navigate(3)
+        active.item.search=host
+    }
+    function copy(s) { backend.copy(s);toast("Скопировано") }
+    Connections {
+        target: backend
+        function onScanned(lines) {bridgeInput.value+=(bridgeInput.value?"\n":"")+lines}
+        function onNotice(message) { app.toast(message) }
+    }
+    component Txt: Text {
+        color: app.ink
+        font.family: "Roboto"
+        font.pixelSize: 14
+        lineHeightMode: Text.FixedHeight
+        lineHeight: font.pixelSize>=28 ? 36 : font.pixelSize>=22 ? 28 : font.pixelSize>=16 ? 24 : font.pixelSize>=14 ? 20 : 16
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        renderType: Text.QtRendering
+    }
+    component Sym: Text {
+        color: app.primary
+        font.family: "Material Symbols Rounded"
+        font.pixelSize: 24
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        Accessible.ignored: true
+    }
+    component ChannelIcon: Item {
+        id:channel
+        property string symbol
+        property color tint
+        readonly property bool brand:symbol==="torproject" || symbol==="cloudflare"
+        implicitHeight:24
+        implicitWidth:24
+        Sym {anchors.centerIn:parent;text:channel.brand?"":channel.symbol;color:channel.tint}
+        Loader {
+            anchors.centerIn:parent
+            width:24;height:24
+            active:channel.brand
+            sourceComponent:Component {
+                Shape {
+                    Accessible.ignored:true
+                    ShapePath {
+                        strokeColor:channel.tint
+                        strokeWidth:1.8
+                        fillColor:"transparent"
+                        capStyle:ShapePath.RoundCap
+                        joinStyle:ShapePath.RoundJoin
+                        PathSvg {
+                            path:channel.symbol==="torproject"
+                                ? "M10 3 Q12 4 12 6 Q12 3.5 15 2 M12 6 C10 9 4.5 10 4.5 15 A7.5 6.5 0 0 0 19.5 15 C19.5 10 14 9 12 6 Z M12 11 C8.5 14 8.5 18 12 21"
+                                : "M8 18 H6 A4 4 0 0 1 5.9 10 A6.2 6.2 0 0 1 18 10.5 A3.75 3.75 0 0 1 18 18 H12 M8 14.5 H15"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    component ActionButton: AbstractButton {
+        id: b
+        property string symbol: ""
+        property string kind: "tonal"
+        property int symbolSize:solo?24:18
+        property bool solo: !text
+        property string hint: ""
+        property color fg: !enabled?app.subtle:kind==="filled"?app.inkPrimary:kind==="tonal"?app.inkSecondary:app.primary
+        property color bg: !enabled && kind!=="text"?app.outline:kind==="filled"?app.primary:kind==="tonal"?app.secondaryContainer:"transparent"
+        implicitHeight: 48
+        implicitWidth: solo ? 48 : Math.max(64,inner.implicitWidth+(kind==="text"?24:36))
+        hoverEnabled: true
+        opacity: enabled ? 1 : .66
+        focusPolicy: Qt.StrongFocus
+        Accessible.name: text || hint
+        Keys.onReturnPressed:click()
+        Keys.onEnterPressed:click()
+        ToolTip.visible: hovered && hint.length>0
+        ToolTip.text: hint
+        ToolTip.delay: 550
+        background: Rectangle {
+            implicitHeight: 40; color: b.bg
+            radius: b.down?8:height/2
+            border.width: b.visualFocus?2:0
+            border.color: b.kind==="filled"?app.inkPrimary:app.primary
+            Behavior on radius { enabled:!app.reduceMotion; NumberAnimation {duration: 120} }
+            Rectangle {anchors.fill:parent;radius:parent.radius;color:b.fg;opacity:b.down||b.visualFocus?.1:b.hovered?.08:0}
+        }
+        topInset: 4;bottomInset: 4;leftInset: solo?4:0;rightInset: solo?4:0
+        contentItem: Item {
+            Row {
+                id:inner;anchors.centerIn:parent;spacing:8
+                Sym {visible:!!b.symbol;text:b.symbol;color:b.fg;font.pixelSize:b.symbolSize;height:24}
+                Txt {visible:!!b.text;text:b.text;color:b.fg;font.weight:500;height:24}
+            }
+        }
+    }
+    component CardBody: ColumnLayout {}
+    component Card: Rectangle {
+        color: app.container; radius:20
+        implicitHeight: body.implicitHeight+32
+        Layout.fillWidth:true
+        default property alias widgets: body.data
+        CardBody {
+            id:body
+            anchors {top:parent.top;left:parent.left;right:parent.right;margins:16}
+            spacing:8
+        }
+    }
+    component Heading: Txt {
+        font.pixelSize:18;font.weight:600;Layout.fillWidth:true
+        wrapMode:Text.Wrap;elide:Text.ElideNone
+    }
+    component Note: Txt {color:app.subtle;wrapMode:Text.Wrap;elide:Text.ElideNone;Layout.fillWidth:true}
+    component SpeedPlot: Canvas {
+        id:plot
+        property var dataSet:app.net.samples
+        Layout.fillWidth:true;implicitHeight:86
+        onDataSetChanged:requestPaint()
+        onPaint:{
+            const c=getContext("2d"); c.reset()
+            c.lineWidth=1;c.strokeStyle=app.outline
+            for(let i=0;i<=3;i++){c.beginPath();c.moveTo(0,1+i*(height-2)/3);c.lineTo(width,1+i*(height-2)/3);c.stroke()}
+            const values=dataSet
+            if(values.length<2)return
+            let max=1024
+            for(const v of values)max=Math.max(max,v[1]||0,v[2]||0)
+            for(let k=1;k<=2;k++){
+                c.strokeStyle=k===1?app.primary:app.mint;c.lineWidth=2
+                c.beginPath()
+                for(let j=0;j<values.length;j++){
+                    let pos=width*(1-(values.length-1-j)/59)
+                    let level=height-3-(height-6)*(values[j][k]||0)/max
+                    if(!j)c.moveTo(pos,level);else c.lineTo(pos,level)
+                }
+                c.stroke()
+            }
+        }
+        Rectangle {
+            visible:plot.dataSet.length<2;anchors.centerIn:parent
+            width:emptyText.width+20;height:30;color:app.container
+            Txt {id:emptyText;anchors.centerIn:parent;text:"Пока нет данных";color:app.subtle;font.pixelSize:12}
+        }
+    }
+    component Field: TextField {
+        id:field
+        property string error: ""
+        Accessible.description:error
+        Layout.fillWidth:true
+        implicitHeight:56
+        leftPadding:16;rightPadding:16
+        font.family:"Roboto";font.pixelSize:16
+        color:app.ink;placeholderTextColor:app.subtle;selectionColor:app.secondaryContainer
+        selectByMouse:true
+        Accessible.name:placeholderText
+        background: Rectangle {
+            color:field.activeFocus?app.surface:"transparent";radius:12
+            border.color:field.error?app.warning:field.activeFocus?app.primary:field.hovered?app.ink:"#8e909b"
+            border.width:field.activeFocus?2:1
+        }
+    }
+    component Choice: ComboBox {
+        id:choice
+        implicitHeight:48
+        implicitWidth:144
+        leftPadding:14;rightPadding:36
+        hoverEnabled:true
+        opacity:enabled?1:.55
+        background:Rectangle {
+            radius:12;color:choice.down?app.secondaryContainer:app.high
+            border.width:choice.visualFocus?2:1
+            border.color:choice.visualFocus?app.primary:choice.hovered?app.subtle:app.outline
+        }
+        indicator:Sym {
+            x:choice.width-width-10;anchors.verticalCenter:parent.verticalCenter
+            text:choice.popup.visible?"\ue5ce":"\ue5cf"
+        }
+        contentItem:Txt {text:choice.displayText}
+        delegate:ItemDelegate {
+            required property int index
+            required property var modelData
+            width:choice.popup.availableWidth;height:48
+            highlighted:index===choice.highlightedIndex
+            contentItem:Txt {text:modelData;color:index===choice.currentIndex?app.primary:app.ink}
+            background:Rectangle {radius:10;color:parent.highlighted?app.secondaryContainer:app.high}
+        }
+        popup:Popup {
+            y:choice.height+4;width:choice.width
+            padding:4;implicitHeight:choices.contentHeight+8
+            margins:8
+            background:Rectangle {color:app.high;radius:14;border.color:app.outline}
+            contentItem:ListView {
+                id:choices;clip:true;implicitHeight:contentHeight
+                model:choice.popup.visible?choice.delegateModel:null
+                currentIndex:choice.highlightedIndex
+                ScrollBar.vertical:ScrollBar {}
+            }
+        }
+    }
+    component Line: Rectangle {Layout.fillWidth:true;implicitHeight:1;color:app.outline}
+    component RowState: Rectangle {
+        required property var control
+        radius:16
+        color:control.down?"#263e526f":control.hovered?"#15e2e2eb":"transparent"
+        border.width:control.visualFocus?2:0;border.color:app.primary
+    }
+    component Tile: AbstractButton {
+        id:tile
+        property string detail: ""
+        property string symbol: ""
+        property string endSymbol: "\ue5cc"
+        property color tint: app.primary
+        property string trailing: ""
+        Layout.fillWidth:true
+        horizontalPadding:16;verticalPadding:10
+        Layout.leftMargin:parent instanceof CardBody?-horizontalPadding:0
+        Layout.rightMargin:Layout.leftMargin
+        implicitHeight:Math.max(detail?68:52,tileLabels.implicitHeight+verticalPadding*2)
+        focusPolicy:Qt.StrongFocus
+        Keys.onReturnPressed:click()
+        Keys.onEnterPressed:click()
+        hoverEnabled:true
+        Accessible.name:text+(detail?", "+detail:"")
+        background: RowState {control:tile}
+        contentItem:RowLayout {
+            spacing:12
+            ChannelIcon {visible:!!tile.symbol;symbol:tile.symbol;tint:tile.tint;Layout.preferredWidth:24}
+            ColumnLayout {
+                id:tileLabels;spacing:0;Layout.fillWidth:true
+                Txt {text:tile.text;font.pixelSize:16;Layout.fillWidth:true}
+                Txt {visible:!!tile.detail;text:tile.detail;color:app.subtle;Layout.fillWidth:true;wrapMode:Text.Wrap;elide:Text.ElideNone}
+            }
+            Txt {visible:!!tile.trailing;text:tile.trailing;color:tile.tint;font.weight:500}
+            Sym {visible:!!tile.endSymbol;text:tile.endSymbol;color:app.subtle}
+        }
+    }
+    component Toggle: Switch {
+        id:sw
+        property string hint:""
+        Layout.fillWidth:true
+        horizontalPadding:16;verticalPadding:10
+        Layout.leftMargin:parent instanceof CardBody?-horizontalPadding:0
+        Layout.rightMargin:Layout.leftMargin
+        implicitHeight:Math.max(52,switchLabels.implicitHeight+verticalPadding*2)
+        focusPolicy:Qt.StrongFocus
+        background:RowState {control:sw}
+        opacity:enabled?1:.38
+        hoverEnabled:true
+        Accessible.name:text+(hint?", "+hint:"")
+        contentItem:Item {
+            Column {
+                anchors.verticalCenter:parent.verticalCenter
+                id:switchLabels
+                Txt {text:sw.text;font.pixelSize:16;width:Math.max(0,sw.availableWidth-sw.indicator.width-12);wrapMode:Text.Wrap;elide:Text.ElideNone}
+                Txt {visible:!!sw.hint;text:sw.hint;color:app.subtle;width:Math.max(0,sw.availableWidth-sw.indicator.width-12);wrapMode:Text.Wrap;elide:Text.ElideNone}
+            }
+        }
+        indicator:Rectangle {
+            x:sw.width-sw.rightPadding-width;y:(sw.height-height)/2
+            width:52;height:32;radius:16
+            color:sw.checked?app.primary:app.outline
+            border.width:sw.checked?0:2;border.color:"#8e909b"
+            Rectangle {
+                x:(sw.checked?36:16)-width/2;anchors.verticalCenter:parent.verticalCenter
+                color:sw.checked?app.inkPrimary:app.subtle
+                width:sw.down?28:sw.checked?24:16;height:width;radius:width/2
+                Behavior on x {enabled:!app.reduceMotion;NumberAnimation {duration:140;easing.type:Easing.OutCubic}}
+            }
+        }
+    }
+    Rectangle {
+        id:rail
+        width:app.expanded?240:96
+        color:"#181b22"
+        anchors {left:parent.left;top:parent.top;bottom:parent.bottom}
+        Row {
+            height:88;anchors.horizontalCenter:parent.horizontalCenter;spacing:12
+            Image {source:"../dare.svg";sourceSize.width:36;sourceSize.height:36;anchors.verticalCenter:parent.verticalCenter}
+            Txt {visible:app.expanded;text:"Dare";font.pixelSize:26;font.weight:500;anchors.verticalCenter:parent.verticalCenter}
+        }
+        Column {
+            anchors {top:parent.top;topMargin:96;left:parent.left;right:parent.right}
+            spacing:4
+            Repeater {
+                model:app.titles
+                delegate:AbstractButton {
+                    id:dest
+                    required property int index
+                    required property string modelData
+                    readonly property bool chosen:app.page===index
+                    width:rail.width;height:app.expanded?56:60
+                    hoverEnabled:true
+                    Accessible.name:modelData;Accessible.role:Accessible.PageTab;Accessible.selected:chosen
+                    focusPolicy:Qt.StrongFocus
+                    Keys.onReturnPressed:click()
+                    onClicked:app.navigate(index)
+                    background:Item {
+                        Rectangle {
+                            anchors.horizontalCenter:parent.horizontalCenter
+                            y:app.expanded?0:2
+                            width:app.expanded?parent.width-24:56;height:app.expanded?56:32;radius:height/2
+                            color:dest.chosen?app.secondaryContainer:"transparent"
+                            border.width:dest.visualFocus?2:0;border.color:app.primary
+                            Rectangle {anchors.fill:parent;radius:parent.radius;color:app.ink;opacity:dest.down||dest.visualFocus?.1:dest.hovered?.08:0}
+                        }
+                        ChannelIcon {symbol:app.glyphs[dest.index];x:app.expanded?28:(parent.width-width)/2;y:app.expanded?16:6;height:24;tint:dest.chosen?app.inkSecondary:app.subtle}
+                        Txt {
+                            x:app.expanded?68:0;width:parent.width-x
+                            height:app.expanded?56:20;y:app.expanded?0:36
+                            horizontalAlignment:app.expanded?Text.AlignLeft:Text.AlignHCenter
+                            text:dest.modelData;color:dest.chosen?app.inkSecondary:app.subtle
+                            font.pixelSize:app.expanded?14:12;font.weight:dest.chosen?600:500
+                        }
+                    }
+                }
+            }
+        }
+        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:app.expanded?"Dare  0.5.0":"0.5.0";color:app.subtle;font.pixelSize:12}
+    }
+    Item {
+        id:main
+        anchors {left:rail.right;top:parent.top;right:parent.right;bottom:parent.bottom}
+        RowLayout {
+            id:bar
+            anchors {top:parent.top;horizontalCenter:parent.horizontalCenter}
+            height:76;width:app.columnWidth
+            Txt {text:app.titles[app.page];font.pixelSize:28;font.weight:600;Layout.fillWidth:true}
+            ActionButton {
+                visible:app.page===1 || app.page===4
+                text:app.page===1?"Журнал Tor":"";hint:"Журнал Tor";symbol:"\ueb8e"
+                kind:app.page===1?"tonal":"text";onClicked:logDialog.open()
+            }
+            ActionButton {
+                visible:app.page===0
+                objectName:"portsShortcut";text:"Порты";symbol:"\ue8be";onClicked:portsDialog.open()
+            }
+        }
+        ScrollView {
+            id:scroll
+            anchors {left:parent.left;right:parent.right;top:bar.bottom;bottom:parent.bottom}
+            contentWidth:availableWidth
+            contentHeight:active.height+24
+            ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
+            Loader {
+                id:active
+                width:app.columnWidth;x:(main.width-width)/2
+                sourceComponent:[dashboard,torPage,warpPage,routesPage,diagnostics,preferences][app.page]
+            }
+        }
+    }
+    Popup {
+        id:snack
+        x:(app.width-width)/2;y:app.height-height-22
+        z:100; focus:false; padding:16;width:Math.min(480,app.width-48)
+        background:Rectangle{color:"#e2e2eb";radius:4}
+        contentItem:Txt{id:snackText;color:"#282a32";wrapMode:Text.Wrap;elide:Text.ElideNone}
+        Timer {id:hideSnack;interval:4100;onTriggered:snack.close()}
+    }
+    Component {
+        id:dashboard
+        ColumnLayout {
+            spacing:8
+            Card {
+                color:app.online?"#192e30":"#202735"
+                GridLayout {
+                    Layout.fillWidth:true
+                    columns:app.columnWidth>=540?2:1
+                    columnSpacing:16;rowSpacing:6
+                    ColumnLayout {
+                        Layout.fillWidth:true;spacing:4
+                        RowLayout {
+                            spacing:9
+                            Rectangle {
+                                width:10;height:10;radius:5
+                                color:app.online?app.mint:app.net.phase==="error"?app.warning:app.busy?app.primary:app.subtle
+                            }
+                            Heading {text:app.net.heading;font.pixelSize:24}
+                        }
+                        Note {text:app.net.detail}
+                    }
+                    ActionButton {
+                        objectName:"connect"
+                        kind:"filled";text:app.net.running?"Отключиться":"Подключиться"
+                        symbol:"\ue8ac";enabled:app.net.phase!=="stopping"
+                        onClicked:backend.toggle()
+                    }
+                }
+                Line {
+                    Rectangle {
+                        visible:app.busy
+                        width:parent.width*app.net.percent/100;height:3;radius:2;color:app.mint
+                    }
+                }
+                Tile {
+                    text:"127.0.0.1:"+app.cfg.port
+                    symbol:"\ue8be";trailing:"HTTP и SOCKS5"
+                    endSymbol:"\ue14d";implicitHeight:48
+                    Accessible.name:"Скопировать адрес прокси "+text
+                    onClicked:app.copy(text)
+                }
+            }
+            GridLayout {
+                Layout.fillWidth:true
+                columns:app.columnWidth>=646?2:1
+                rowSpacing:8;columnSpacing:8
+                Card {
+                    Layout.preferredWidth:1;Layout.fillHeight:true
+                    Heading {text:"Трафик"}
+                    RowLayout {
+                        Layout.fillWidth:true;spacing:14
+                        Repeater {
+                            model:["Получено","Отправлено"]
+                            delegate:ColumnLayout {
+                                required property int index
+                                required property string modelData
+                                Layout.fillWidth:true;spacing:4
+                                Row {
+                                    spacing:4
+                                    Sym {text:index===0?"\ue5db":"\ue5d8";color:index===0?app.primary:app.mint;font.pixelSize:18}
+                                    Txt {text:modelData;font.pixelSize:12;color:app.subtle}
+                                }
+                                Txt {text:app.net.rates[index];font.pixelSize:22}
+                            }
+                        }
+                    }
+                    SpeedPlot {}
+                    Txt {text:"Последние 60 секунд";color:app.subtle;font.pixelSize:12}
+                }
+                Card {
+                    Layout.preferredWidth:1;Layout.fillHeight:true
+                    Heading {text:"Каналы связи"}
+                    Tile {text:"Tor";symbol:"torproject";detail:app.net.tor;trailing:app.net.torMs;onClicked:app.navigate(1)}
+                    Line {}
+                    Tile {text:"WARP";symbol:"cloudflare";detail:app.net.warp;tint:app.mint;trailing:app.net.warpMs;onClicked:app.navigate(2)}
+                }
+            }
+            Card {
+                Tile {text:"Маршрутизация";detail:app.cfg.summary;symbol:"\ueacd";onClicked:app.navigate(3)}
+            }
+        }
+    }
+    Component {
+        id:torPage
+        ColumnLayout {
+            spacing:8
+            Card {
+                Toggle {text:"Использовать Tor";hint:app.net.tor;checked:app.cfg.tor;onClicked:backend.option("tor",checked)}
+                Line {}
+                Tile {text:"Способ подключения";symbol:"\ue9f4";detail:app.cfg.transport;onClicked:modes.open()}
+                Tile {text:"Страны выхода";symbol:"\ue894";detail:app.cfg.countries;onClicked:countryDialog.open()}
+                RowLayout {
+                    ColumnLayout {
+                        spacing:0
+                        Heading {text:"Мостов в наборе"}
+                        Note {text:"От 1 до 4 при автоматическом выборе или работе по списку"}
+                    }
+                    ActionButton {text:"−";hint:"Уменьшить";enabled:app.cfg.pool_size>1;onClicked:backend.pool(app.cfg.pool_size-1)}
+                    Txt {text:String(app.cfg.pool_size);font.pixelSize:16}
+                    ActionButton {text:"+";hint:"Увеличить";enabled:app.cfg.pool_size<4;onClicked:backend.pool(app.cfg.pool_size+1)}
+                }
+                Toggle {text:"Проверять мосты в фоне";hint:"При сбоях Dare меняет частоту проверок";checked:app.cfg.background;onClicked:backend.option("background",checked)}
+            }
+            Card {
+                Heading {text:"Запрос мостов"}
+                Note {text:"Выберите страну для запроса в Tor Project. На страну выхода это не влияет."}
+                GridLayout {
+                    columns:3;columnSpacing:12
+                    Note {text:"Код страны"}
+                    Note {text:"Порт SOCKS5"}
+                    Note {text:"Транспорт"}
+                    Field {id:requestCountry;placeholderText:"Код страны";text:app.cfg.country;maximumLength:2}
+                    Field {id:upstream;placeholderText:"Необязательно";text:app.cfg.upstream;maximumLength:5}
+                    Choice {id:sourceType;implicitHeight:56;Accessible.name:"Транспорт";Layout.fillWidth:true;displayText:currentIndex===0?"Авто":currentText;model:["auto","webtunnel","obfs4"];currentIndex:model.indexOf(app.cfg.requestTransport)}
+                }
+                RowLayout {
+                    ActionButton {text:"Сохранить параметры";kind:"text";onClicked:backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text)}
+                    ActionButton {text:app.net.fetching?"Запрашиваем…":"Получить мосты";kind:"filled";enabled:!app.net.fetching;onClicked:{
+                        if(backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text))backend.fetchBridges()
+                    }}
+                }
+                Note {text:"Для запроса без внешнего прокси оставьте порт пустым."}
+                Note {visible:!!app.net.source;text:app.net.source}
+            }
+            Card {
+                Heading {text:"Сохранённые мосты · "+app.cfg.bridges.length}
+                Note {visible:!app.cfg.bridges.length;text:"Запросите мосты выше или добавьте их из текста, файла или QR-кода."}
+                RowLayout {
+                    ActionButton {text:app.net.batch||"Пинг всех мостов";enabled:!!app.cfg.bridges.length;symbol:"\ue640";onClicked:backend.ping()}
+                    ActionButton {text:app.cfg.bridges.length?"Изменить список":"Добавить мосты";kind:"text";onClicked:editBridges.open()}
+                }
+                Field {id:bridgeFilter;visible:app.cfg.bridges.length>1;placeholderText:"Найти по номеру, источнику или состоянию"}
+                Repeater {
+                    model:app.cfg.bridges
+                    delegate:ColumnLayout {
+                        id:bridgeRow
+                        visible:!bridgeFilter.visible || (modelData.title+" "+modelData.state+" "+modelData.detail).toLowerCase().includes(bridgeFilter.text.toLowerCase())
+                        required property var modelData
+                        required property int index
+                        RowLayout {
+                        Toggle {
+                            text:bridgeRow.modelData.title;checked:bridgeRow.modelData.active;hint:bridgeRow.modelData.state
+                            onClicked:backend.bridge(bridgeRow.modelData.identity,checked)
+                        }
+                        ActionButton {
+                            symbol:"\ue640";hint:"Проверить мост "+(bridgeRow.index+1);kind:"text"
+                            enabled:!app.net.batch
+                            onClicked:{
+                                if(bridgeRow.modelData.active)backend.pingBridge(bridgeRow.modelData.identity,false)
+                                else {checkOff.key=bridgeRow.modelData.identity;checkOff.open()}
+                            }
+                        }
+                        ActionButton {
+                            text:"Удалить";kind:"text"
+                            onClicked:{
+                                bridgeInput.value=backend.withoutBridge(bridgeRow.modelData.identity)
+                                removeBridges.amount=1
+                                removeBridges.open()
+                            }
+                        }
+                        }
+                        Note {visible:!!text;text:bridgeRow.modelData.detail}
+                    }
+                }
+            }
+            RowLayout {
+                ActionButton {text:"Сбросить настройки Tor";kind:"text";symbol:"\uf053";onClicked:resetDialog.open()}
+                ActionButton {text:"Отменить";kind:"text";enabled:app.cfg.undo;onClicked:backend.undo()}
+            }
+        }
+    }
+    Component {
+        id:warpPage
+        ColumnLayout {
+            spacing:8
+            Card {
+                Toggle {text:"Использовать WARP";hint:app.net.warp;checked:app.cfg.warp;onClicked:backend.option("warp",checked)}
+                Note {text:"Каждому устройству нужен свой ключ. Перед сохранением Dare проверит HTTPS и UDP."}
+                Note {visible:!!app.cfg.profileMessage;text:app.cfg.profileMessage;color:app.primary}
+                Note {visible:app.cfg.candidate;text:"Есть профиль, который не прошёл проверку. Его можно проверить ещё раз без регистрации."}
+            }
+            Repeater {
+                model:["Основной профиль","Запасной профиль"]
+                delegate:Card {
+                    required property string modelData
+                    required property int index
+                    RowLayout {
+                        Heading {text:modelData;Layout.fillWidth:false}
+                        ActionButton {
+                            objectName:"editWarp"+index
+                            visible:app.cfg.profiles[index];enabled:!app.cfg.profileBusy
+                            kind:"text";symbol:"\ue3c9";symbolSize:18
+                            hint:"Изменить параметры WARP · "+modelData
+                            onClicked:warpEditor.begin(index,modelData)
+                        }
+                        Item {Layout.fillWidth:true}
+                    }
+                    Note {
+                        text:app.cfg.profiles[index]?"Профиль добавлен":index===0?
+                            "Загрузите конфигурацию или зарегистрируйте устройство.":
+                            "Dare перейдёт на этот профиль, если основной перестанет отвечать."
+                    }
+                    Flow {
+                        Layout.fillWidth:true;spacing:8
+                        enabled:!app.cfg.profileBusy
+                        ActionButton {symbol:"\ue2c7";text:"Импорт .conf";kind:!app.cfg.profiles[index] && index===0?"filled":"tonal";onClicked:{profileFile.slot=index;profileFile.open()}}
+                        ActionButton {visible:!app.cfg.candidate;text:"Создать профиль";onClicked:{registration.slot=index;registration.open()}}
+                        ActionButton {visible:app.cfg.candidate;text:"Повторить проверку";onClicked:backend.retryProfile(index)}
+                        ActionButton {visible:app.cfg.profiles[index];text:"Проверить";kind:"filled";onClicked:backend.probe(index)}
+                        ActionButton {visible:app.cfg.profiles[index];text:"Экспорт";onClicked:{exportPrompt.slot=index;exportPrompt.open()}}
+                        ActionButton {visible:app.cfg.profiles[index];text:"Удалить";kind:"text";onClicked:{removeProfile.slot=index;removeProfile.open()}}
+                    }
+                }
+            }
+        }
+    }
+    Sheet {
+        id:warpEditor
+        property int slot:0
+        property string title
+        property bool textMode:false
+        property string error:""
+        closePolicy:app.cfg.profileBusy?Popup.NoAutoClose:Popup.CloseOnEscape
+        function begin(index, label) {
+            slot=index
+            title=label
+            error=""
+            textMode=false
+            warpFields.model=backend.profileFields(index)
+            warpScroll.contentItem.contentY=0
+            if(warpFields.count)open()
+        }
+        function submit(save=true) {
+            if(app.cfg.profileBusy)return
+            let values=[]
+            for(let i=0;i<warpFields.count;i++)values.push(warpFields.itemAt(i).value)
+            const result=backend.profileDraft(slot,values,configText.text,textMode,save)
+            error=result.error || ""
+            if(error || result.pending)return
+            if(result.unchanged){close();return}
+            if(textMode){
+                warpFields.model=result.fields
+                configText.clear()
+                warpScroll.contentItem.contentY=0
+                textMode=false
+            } else {
+                configText.text=result.text
+                configText.cursorPosition=0
+                textMode=true
+                configText.forceActiveFocus()
+            }
+        }
+        Connections {
+            target:backend
+            function onProfileEditFinished(ok,message) {
+                if(ok || !warpEditor.visible){warpEditor.close();app.toast(message)}
+                else warpEditor.error=message
+            }
+        }
+        onClosed:{configText.clear();warpFields.model=[];backend.cancelProfileEdit()}
+        width:Math.min(app.width-48,660)
+        height:Math.min(app.height-48,660)
+        ColumnLayout {
+            anchors.fill:parent;spacing:10
+            RowLayout {
+                Heading {text:warpEditor.title;font.pixelSize:22}
+                ActionButton {
+                    objectName:"warpMode"
+                    text:warpEditor.textMode?"К полям":"Текст .conf"
+                    enabled:!app.cfg.profileBusy
+                    onClicked:warpEditor.submit(false)
+                }
+            }
+            Note {
+                text:warpEditor.textMode?
+                    "Чтобы оставить ключ, сохраните <скрыт> в строке PrivateKey. Новый ключ будет виден при вводе. DNS и AllowedIPs сохраняются для экспорта.":
+                    "Endpoint — IP и порт сервера. Все строки профиля доступны в режиме «Текст .conf»."
+            }
+            ScrollView {
+                visible:warpEditor.textMode
+                Layout.fillWidth:true;Layout.fillHeight:true
+                clip:true
+                TextArea {
+                    id:configText;objectName:"warpConfig"
+                    Accessible.name:"Конфигурация WARP"
+                    readOnly:app.cfg.profileBusy
+                    selectByMouse:true;wrapMode:TextEdit.Wrap;textFormat:TextEdit.PlainText
+                    padding:14;rightPadding:22
+                    font.family:"Consolas";font.pixelSize:15
+                    color:app.ink;selectionColor:app.secondaryContainer
+                    background:Rectangle {
+                        color:app.surface;radius:12;border.color:configText.activeFocus?app.primary:app.outline
+                    }
+                }
+            }
+            ScrollView {
+                id:warpScroll
+                clip:true
+                ScrollBar.vertical.policy:warpForm.implicitHeight>height?ScrollBar.AlwaysOn:ScrollBar.AsNeeded
+                visible:!warpEditor.textMode
+                enabled:!app.cfg.profileBusy
+                Layout.fillWidth:true;Layout.fillHeight:true
+                contentWidth:availableWidth
+                ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
+                ColumnLayout {
+                    id:warpForm
+                    width:warpScroll.availableWidth-16
+                    spacing:8
+                    Repeater {
+                        id:warpFields
+                        delegate:RowLayout {
+                            required property var modelData
+                            property alias value:input.text
+                            Layout.fillWidth:true
+                            Txt {text:modelData.label;Layout.preferredWidth:158}
+                            Field {
+                                id:input
+                                objectName:"warpField"+modelData.label
+                                implicitHeight:48
+                                text:modelData.value;placeholderText:modelData.label
+                                onActiveFocusChanged:if(activeFocus){
+                                    const view=warpScroll.contentItem
+                                    view.contentY=Math.max(0,Math.min(view.contentHeight-view.height,
+                                        Math.min(parent.y, Math.max(view.contentY,parent.y+height-view.height))))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Note {
+                text:app.cfg.profileBusy?"Проверяем HTTPS и UDP…":warpEditor.error || "Dare заменит профиль после проверки HTTPS и UDP."
+                color:warpEditor.error?app.warning:app.subtle
+            }
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";enabled:!app.cfg.profileBusy;onClicked:warpEditor.close()}
+                ActionButton {objectName:"saveWarp";text:"Проверить и сохранить";kind:"filled";enabled:!app.cfg.profileBusy;onClicked:warpEditor.submit()}
+            }
+        }
+    }
+    Sheet {
+        id:registration
+        property int slot:0
+        ColumnLayout {
+            anchors.fill:parent;spacing:16
+            Heading {text:"Создать профиль WARP?";font.pixelSize:22}
+            Note {text:"Dare зарегистрирует одно устройство в Cloudflare. Закрытый ключ останется на компьютере."}
+            Toggle {id:viaTor;text:"Через подключённый Tor";hint:checked?"Без перехода на прямой доступ":"Регистрация напрямую"}
+            Note {text:"Если проверка не пройдёт, Dare сохранит новый профиль отдельно. Повторная регистрация доступна через час."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:registration.close()}
+                ActionButton {text:"Зарегистрировать";kind:"filled";onClicked:{registration.close();backend.registerProfile(registration.slot,true,viaTor.checked)}}
+            }
+        }
+    }
+    Sheet {
+        id:exportPrompt
+        property int slot:0
+        ColumnLayout {
+            anchors.fill:parent;spacing:16
+            Heading {text:"Экспортировать профиль?";font.pixelSize:22}
+            Note {text:"Файл .conf будет содержать закрытый ключ без шифрования. Сохраните его в личной папке и не передавайте другим людям."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:exportPrompt.close()}
+                ActionButton {text:"Выбрать файл";onClicked:{exportPrompt.close();saveProfile.open()}}
+            }
+        }
+    }
+    Dialogs.FileDialog {
+        id:saveProfile
+        fileMode:Dialogs.FileDialog.SaveFile
+        defaultSuffix:"conf"
+        nameFilters:["WireGuard (*.conf)"]
+        onAccepted:backend.exportProfile(exportPrompt.slot,selectedFile)
+    }
+    Dialogs.FileDialog {
+        id:profileFile
+        property int slot
+        nameFilters:["WireGuard (*.conf)","Все файлы (*)"]
+        onAccepted:backend.importProfile(slot,selectedFile)
+    }
+    Component {
+        id:routesPage
+        ColumnLayout {
+            property alias search:domain.text
+            spacing:8
+            Card {
+                Heading {text:"Маршрут для домена"}
+                Field {id:domain;objectName:"domain";placeholderText:"Например, gemini.google.com"}
+                ActionButton {visible:!!domain.text;text:"Очистить";kind:"text";onClicked:domain.clear()}
+                RowLayout {
+                    visible:app.online && !!domain.text
+                    ActionButton {text:"Проверить пути";enabled:app.cfg.probes;onClicked:backend.probeDomain(domain.text,false)}
+                    ActionButton {text:"Снять исключение";kind:"text";onClicked:backend.probeDomain(domain.text,true)}
+                }
+                Note {visible:app.online && !!domain.text;text:app.net.probeMessage}
+                Note {text:domain.text?backend.explain(domain.text,app.cfg.revision):"Введите домен, чтобы увидеть маршрут без запроса к сайту."}
+                Note {visible:!!domain.text;text:"Выберите маршрут, чтобы сохранить правило."}
+                RowLayout {
+                    visible:!!domain.text
+                    Repeater {
+                        model:["Tor","WARP","Напрямую","Авто"]
+                        delegate:ActionButton {
+                            required property string modelData
+                            required property int index
+                            enabled:!!domain.text
+                            text:modelData
+                            onClicked:backend.rule(domain.text,index)
+                        }
+                    }
+                }
+            }
+            Card {
+                id:ruleList
+                property int section:0
+                property int number:0
+                property var result:backend.rulePage(filter.text,section,number,app.cfg.revision)
+                property bool expanded:false
+                Connections {
+                    target:backend
+                    function onConfigChanged(){ruleList.number=0}
+                }
+                Heading {text:"Правила доменов"}
+                RowLayout {
+                    ActionButton {text:"Импорт списка";kind:"filled";symbol:"\ue14f";onClicked:importRules.open()}
+                    ActionButton {text:"Отменить";kind:"text";enabled:app.cfg.undo;onClicked:backend.undo()}
+                    Item {Layout.fillWidth:true}
+                    ActionButton {symbol:"\uf053";hint:"Сбросить маршруты";kind:"text";onClicked:clearRules.open()}
+                }
+                Tile {
+                    text:"Свои · "+app.cfg.ruleCount+"    Импорт · "+app.cfg.imported
+                    detail:ruleList.expanded?"Свернуть список":"Смотреть и редактировать"
+                    endSymbol:ruleList.expanded?"\ue5ce":"\ue5cf"
+                    onClicked:{ruleList.expanded=!ruleList.expanded;if(ruleList.expanded && !app.cfg.ruleCount && app.cfg.imported)ruleList.section=1}
+                }
+                ColumnLayout {
+                    Layout.fillWidth:true
+                    visible:ruleList.expanded
+                    RowLayout {
+                        Repeater {
+                            model:["Свои","Импорт","Встроенные"]
+                            delegate:ActionButton {
+                                required property int index
+                                required property string modelData
+                                kind:ruleList.section===index?"filled":"tonal";text:modelData
+                                onClicked:{ruleList.number=0;ruleList.section=index}
+                            }
+                        }
+                    }
+                    Field {id:filter;placeholderText:"Поиск по домену";onTextChanged:ruleList.number=0}
+                    Note {visible:!ruleList.result.count;text:filter.text?"Нет совпадений":"В этой группе пока нет правил"}
+                    RowLayout {
+                        visible:ruleList.result.count>25
+                        ActionButton {symbol:"\ue5c4";hint:"Назад";enabled:ruleList.number>0;onClicked:ruleList.number--}
+                        Txt {text:(ruleList.number*25+1)+"–"+Math.min((ruleList.number+1)*25,ruleList.result.count)+" из "+ruleList.result.count;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter}
+                        ActionButton {symbol:"\ue5c8";hint:"Далее";enabled:(ruleList.number+1)*25<ruleList.result.count;onClicked:ruleList.number++}
+                    }
+                    Repeater {
+                        model:ruleList.expanded?ruleList.result.rows:[]
+                        delegate:Tile {
+                            required property var modelData
+                            text:modelData.key
+                            detail:!modelData.active?"Отключено":modelData.group==="builtin"?"Встроенное":modelData.group
+                            trailing:modelData.path;endSymbol:"\ue3c9"
+                            onClicked:editRoute.selectRule(modelData)
+                        }
+                    }
+                }
+            }
+            Card {
+                Heading {text:"Правила сервисов"}
+                Note {text:"Адреса .onion доступны только через Tor. Если выбранный канал недоступен, Dare заблокирует запрос."}
+                Repeater {
+                    model:app.cfg.services
+                    delegate:Tile {required property var modelData;text:modelData.label;detail:modelData.domain;trailing:modelData.path;onClicked:app.inspectHost(modelData.domain)}
+                }
+                Line {}
+                Tile {text:"Остальные домены";trailing:app.cfg.fallback;onClicked:fallbackDialog.open()}
+                Toggle {text:"Напрямую для .ru, .su и .рф";hint:"Сайт увидит ваш обычный IP";checked:app.cfg.zones;onClicked:backend.option("zones",checked)}
+            }
+        }
+    }
+    Component {
+        id:diagnostics
+        ColumnLayout {
+            spacing:8
+            Timer {
+                running:app.visible && app.visibility!==Window.Minimized && !app.net.running
+                interval:60000;repeat:true;triggeredOnStart:true
+                onTriggered:backend.poll()
+            }
+            Card {
+                color:app.online?"#192e30":"#202735"
+                RowLayout {
+                    Heading {text:app.net.running?app.net.heading:"Подключение"}
+                    ActionButton {
+                        text:"Копировать отчёт";symbol:"\ue14d";kind:"text"
+                        enabled:app.net.running || !!app.net.taskReport
+                        onClicked:app.copy(app.net.report)
+                    }
+                }
+                GridLayout {
+                    visible:app.net.running
+                    columns:app.columnWidth>=600?2:1
+                    columnSpacing:24;rowSpacing:6
+                    Repeater {
+                        model:app.net.checks.length
+                        delegate:RowLayout {
+                            required property int index
+                            readonly property var modelData:app.net.checks[index] || {label:"",value:""}
+                            Layout.fillWidth:true;Layout.preferredWidth:1
+                            Sym {text:modelData.ok?"\ue86c":"\ue88e";font.pixelSize:20
+                                color:modelData.ok?app.mint:modelData.value==="Нет ответа"?app.warning:app.subtle}
+                            Note {text:modelData.label}
+                            Txt {text:modelData.value;font.weight:500}
+                        }
+                    }
+                }
+                RowLayout {
+                    Note {
+                        text:app.net.checking?"Ждём результатов…":app.net.running?app.net.checked:
+                            "Прокси остановлен. Подключитесь, чтобы проверить каналы и сервисы."
+                    }
+                    ActionButton {
+                        objectName:"quickCheck";kind:app.online?"tonal":"filled"
+                        text:app.net.running?"Проверить каналы":"На главную"
+                        enabled:!app.net.running || (app.net.phase!=="stopping" && !app.net.checking)
+                        onClicked:if(app.net.running)backend.check();else app.navigate(0)
+                    }
+                }
+            }
+            Card {
+                id:tests
+                readonly property var result:app.net.probe
+                readonly property bool running:app.net.task==="diagnostics"
+                readonly property bool retry:!!result.state && result.path===app.probePathIndex
+                    && result.service===app.probeServices[app.probeServiceIndex]
+                Heading {text:"Проверка сервисов"}
+                GridLayout {
+                    columns:2;columnSpacing:12;rowSpacing:4
+                    Note {text:"Маршрут"}
+                    Note {text:"Сервис"}
+                    Choice {
+                        objectName:"probePath";Layout.fillWidth:true;enabled:!tests.running
+                        model:["Общие правила","Tor","Основной WARP","Резервный WARP"]
+                        Accessible.name:"Маршрут проверки"
+                        currentIndex:app.probePathIndex
+                        onActivated:app.probePathIndex=currentIndex
+                    }
+                    Choice {
+                        objectName:"probeService";Layout.fillWidth:true;enabled:!tests.running
+                        model:app.probeServices
+                        Accessible.name:"Сервис"
+                        currentIndex:app.probeServiceIndex
+                        onActivated:app.probeServiceIndex=currentIndex
+                    }
+                }
+                Note {
+                    visible:!tests.running
+                    text:[
+                        "Включает загрузку медиа Telegram и видео YouTube. Проверка UDP не подтверждает работу звонков.",
+                        "Проверим два дата-центра, веб-версию и загрузку медиа. Это расходует трафик.",
+                        "Проверим API и Gateway. Через WARP доступна проверка UDP. Звонок не выполняется.",
+                        "Проверим сайт ChatGPT, API и WebSocket без входа в аккаунт.",
+                        "Проверим HTTPS и запустим видео. Воспроизведение расходует трафик."
+                    ][app.probeServiceIndex]
+                }
+                RowLayout {
+                    spacing:16
+                    ActionButton {
+                        objectName:"probeRun";kind:tests.running?"tonal":"filled"
+                        text:tests.running?(app.net.cancelling?"Отменяем…":"Отменить проверку"):
+                            tests.retry?"Повторить проверку":app.probeServiceIndex===0?"Проверить все сервисы":"Проверить "+app.probeServices[app.probeServiceIndex]
+                        enabled:tests.running?!app.net.cancelling:(app.online && !app.net.task)
+                        onClicked:if(tests.running)backend.cancelTask()
+                            else backend.diagnose(app.probePathIndex,app.probeServices[app.probeServiceIndex])
+                    }
+                    Note {
+                        visible:!!text
+                        text:tests.running?(tests.result.total?"Выполнено "+tests.result.done+" из "+tests.result.total:"Запускаем проверку…"):
+                            app.net.task==="qr"?"Завершите сканирование QR-кода.":app.net.running && !app.online?app.net.heading:""
+                    }
+                }
+                ProgressBar {
+                    visible:tests.running && tests.result.total>0
+                    Accessible.name:"Ход проверки сервисов"
+                    Layout.fillWidth:true
+                    id:probeProgress
+                    to:Math.max(1,tests.result.total);value:tests.result.done
+                    background:Rectangle {implicitHeight:6;color:app.secondaryContainer;radius:3}
+                    contentItem:Item {
+                        implicitHeight:6
+                        Rectangle {width:parent.width*probeProgress.visualPosition;height:6;color:app.primary;radius:3}
+                    }
+                }
+                Line {visible:!!tests.result.state}
+                Heading {
+                    visible:!!tests.result.state
+                    text:tests.running?tests.result.title:
+                        (tests.result.state==="failed"?"Проверка прервана":tests.result.state==="cancelled"?"Проверка отменена":"Результаты")
+                        +"  ·  "+tests.result.title
+                    color:tests.result.state==="failed"?app.warning:app.ink
+                }
+                Note {
+                    visible:tests.result.state==="failed"
+                    text:"Не удалось завершить все запросы. Проверьте подключение и повторите проверку."
+                }
+                Note {visible:!!text;text:tests.result.routes}
+                Repeater {
+                    model:tests.result.lines.length
+                    delegate:RowLayout {
+                        required property int index
+                        readonly property string line:tests.result.lines[index] || ""
+                        readonly property int splitAt:line.indexOf(" · ")
+                        Layout.fillWidth:true;spacing:12
+                        Txt {
+                            text:parent.splitAt<0?"":parent.line.slice(0,parent.splitAt)
+                            color:app.primary;font.weight:500;Layout.preferredWidth:152
+                            wrapMode:Text.Wrap;elide:Text.ElideNone
+                        }
+                        Note {text:parent.splitAt<0?parent.line:parent.line.slice(parent.splitAt+3)}
+                    }
+                }
+            }
+            Card {
+                Heading {text:"Доступность за сутки"}
+                Note {text:"Одно деление — 15 минут"}
+                Flow {
+                    Layout.fillWidth:true;spacing:16
+                    Repeater {
+                        model:["Доступно","Сбой","Выключено","Нет данных"]
+                        delegate:Row {
+                            required property string modelData
+                            required property int index
+                            spacing:6
+                            Rectangle {width:10;height:10;y:5;radius:3;color:app.historyColors[parent.index]}
+                            Txt {text:parent.modelData}
+                        }
+                    }
+                }
+                Repeater {
+                    model:app.net.timeline.length
+                    delegate:ColumnLayout {
+                        required property int index
+                        readonly property var modelData:app.net.timeline[index]
+                        Layout.fillWidth:true
+                        Note {text:modelData.label+"   ·   "+modelData.coverage}
+                        Canvas {
+                            property string cells:parent.modelData.cells.join("")
+                            Layout.fillWidth:true;implicitHeight:18
+                            onCellsChanged:requestPaint()
+                            onPaint:{
+                                const ctx=getContext("2d")
+                                const palette=app.historyColors
+                                ctx.reset()
+                                for(let i=0;i<96;i++){
+                                    ctx.fillStyle=palette[Number(cells[i])]
+                                    ctx.fillRect(i*width/96,0,Math.max(1,width/96-1),height)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Card {
+                Heading {text:"Трафик"}
+                GridLayout {
+                    columns:2
+                    Repeater {
+                        model:["Соединения","Получено","Отправлено","Прокси TCP"]
+                        delegate:Note {required property string modelData;required property int index;text:modelData+" · "+app.net.counters[index]}
+                    }
+                }
+                Note {text:"↓ "+app.net.rates[0]+"    ↑ "+app.net.rates[1]}
+                SpeedPlot {}
+                Tile {text:"Мосты Tor";detail:app.net.tor;onClicked:app.navigate(1)}
+                Note {visible:!!app.net.source;text:app.net.source}
+            }
+            Card {
+                objectName:"siteStatus"
+                Heading {text:"Доступность сайтов"}
+                Note {
+                    text:!app.net.running?"Подключитесь, чтобы Dare начал проверять сайты.":
+                        !app.net.services.length?"Ждём первых ответов по HTTPS…":
+                        "Dare проверяет сайты по HTTPS в фоне. Под названием сайта указан маршрут, который Dare выбрал автоматически."
+                }
+                RowLayout {
+                    visible:app.net.servicePaths.length>0
+                    spacing:8
+                    Note {text:"Сайт и маршрут";Layout.preferredWidth:142;Layout.fillWidth:false}
+                    Repeater {
+                        model:app.net.servicePaths.length
+                        delegate:Note {
+                            required property int index
+                            Layout.preferredWidth:1
+                            text:app.net.servicePaths[index] || ""
+                            horizontalAlignment:Text.AlignHCenter
+                        }
+                    }
+                }
+                Repeater {
+                    model:app.net.services.length
+                    delegate:ColumnLayout {
+                        id:siteRow
+                        required property int index
+                        readonly property var site:app.net.services[index] || {label:"",path:"",cells:[]}
+                        Layout.fillWidth:true
+                        spacing:8
+                        Line {}
+                        RowLayout {
+                            spacing:8
+                            ColumnLayout {
+                                spacing:0;Layout.preferredWidth:142;Layout.minimumWidth:142;Layout.maximumWidth:142
+                                Txt {text:siteRow.site.label;font.pixelSize:16;font.weight:500}
+                                Note {text:siteRow.site.path;font.pixelSize:13}
+                            }
+                            Repeater {
+                                model:siteRow.site.cells.length
+                                delegate:Item {
+                                    id:cell
+                                    required property int index
+                                    readonly property var info:siteRow.site.cells[index] || {label:"",path:""}
+                                    Layout.fillWidth:true;Layout.preferredWidth:1;implicitHeight:36
+                                    Accessible.role:Accessible.StaticText
+                                    Accessible.name:siteRow.site.label+", "+info.path+", "+info.label
+                                    Rectangle {
+                                        anchors.centerIn:parent;radius:10
+                                        width:Math.min(parent.width,112);height:30
+                                        color:cell.info.ok===true?"#203936":cell.info.ok===false?"#442e32":app.high
+                                        Txt {
+                                            anchors.centerIn:parent;text:cell.info.label
+                                            color:cell.info.ok===true?app.mint:cell.info.ok===false?app.warning:app.subtle
+                                            font.weight:500;font.pixelSize:13
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Note {visible:app.net.services.length>0;text:"Успешный ответ сайта не гарантирует, что видео или звонки работают."}
+            }
+            Card {
+                objectName:"routeChanges"
+                Heading {text:"Смена маршрутов за сутки"}
+                Note {
+                    text:app.net.events.length?"Последние изменения, сначала новые.": "За последние сутки Dare не зафиксировал смены маршрута."
+                }
+                Repeater {
+                    model:app.net.events.length
+                    delegate:ColumnLayout {
+                        required property int index
+                        readonly property var entry:app.net.events[index] || {when:"",groups:"",before:"",after:""}
+                        Layout.fillWidth:true;spacing:4
+                        Line {visible:parent.index>0}
+                        RowLayout {
+                            Note {text:parent.parent.entry.groups;color:app.ink;font.weight:500;font.pixelSize:16}
+                            Txt {text:parent.parent.entry.when;color:app.subtle;font.pixelSize:13}
+                        }
+                        RowLayout {
+                            spacing:10
+                            Txt {text:parent.parent.entry.before;color:app.subtle}
+                            Txt {text:"→";color:app.subtle}
+                            Txt {text:parent.parent.entry.after;color:parent.parent.entry.blocked?app.warning:app.mint;font.weight:500}
+                        }
+                    }
+                }
+                Note {visible:!!app.net.alerts;text:"Сейчас есть потери пакетов UDP. Канал — "+app.net.alerts;color:app.warning}
+            }
+            Card {Tile {objectName:"journalTile";text:"Журнал Tor";symbol:"\ueb8e";detail:"Этапы подключения, смена мостов и ошибки";onClicked:logDialog.open()}}
+            Card {
+                objectName:"recentCard"
+                RowLayout {
+                    Heading {text:"Последние подключения"}
+                    ActionButton {
+                        objectName:"recentAction"
+                        text:app.cfg.history?"Очистить":"Настройки";kind:"text"
+                        enabled:!app.cfg.history || !!app.net.recent.length
+                        onClicked:{
+                            if(app.cfg.history)backend.clearTraffic()
+                            else app.historySettings()
+                        }
+                    }
+                }
+                Note {
+                    visible:!app.cfg.history || !app.net.recent.length
+                    text:app.cfg.history?"Пока нет подключений":"История выключена"
+                }
+                Note {
+                    visible:app.cfg.history
+                    text:"Нажмите на домен, чтобы открыть его в правилах. Короткие подключения могут не попасть в список. Выбор маршрута не подтверждает ответ сайта."
+                }
+                Repeater {
+                    model:app.cfg.history?app.net.recent.length:0
+                    delegate:Tile {
+                        required property int index
+                        objectName:"recent"+index
+                        readonly property var entry:app.net.recent[index]
+                        text:entry?entry.host:"";detail:entry?entry.detail:"";trailing:entry?entry.path:""
+                        ToolTip.text:text+" · "+detail+" · "+trailing
+                        ToolTip.visible:hovered || visualFocus
+                        ToolTip.delay:500
+                        onClicked:if(entry)app.inspectHost(entry.host)
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id:preferences
+        ColumnLayout {
+            Component.onCompleted:{backend.syncLogin();backend.syncDiscord()}
+            function showHistory() { focusHistory.restart() }
+            Timer {
+                id:focusHistory
+                interval:50
+                onTriggered:{
+                    privacy.forceActiveFocus()
+                    const view=scroll.contentItem
+                    const top=privacy.mapToItem(view.contentItem,0,0).y
+                    view.contentY=Math.max(0,Math.min(scroll.contentHeight-scroll.height,top-(scroll.height-privacy.height)/2))
+                }
+            }
+            spacing:8
+            Card {
+                Heading {text:"Запуск и закрытие"}
+                Toggle {text:"Показывать значок в трее";checked:app.cfg.tray;onClicked:backend.preference("tray",checked)}
+                Toggle {objectName:"loginToggle";text:"Запускать при входе в Windows";hint:app.cfg.loginHint || "";checked:app.cfg.login;onClicked:backend.preference("login",checked)}
+                Toggle {text:"Запускать свёрнутым в трей";enabled:app.cfg.login && app.cfg.tray;checked:app.cfg.login && app.cfg.login_hidden && app.cfg.tray;onClicked:backend.preference("login_hidden",checked)}
+                Toggle {text:"Подключаться при входе в Windows";enabled:app.cfg.login;checked:app.cfg.login && app.cfg.login_connect;onClicked:backend.preference("login_connect",checked)}
+                Tile {text:"При закрытии окна";detail:app.cfg.close_action==="quit"?"Выходить из Dare":app.cfg.tray?"Сворачивать в трей":"Сворачивать на панель задач";onClicked:{closeDialog.open()}}
+            }
+            Card {
+                RowLayout {
+                    Heading {text:"Локальный прокси"}
+                    ActionButton {text:"Изменить порты";symbol:"\ue3c9";onClicked:portsDialog.open()}
+                }
+                Note {text:"Выберите протокол, чтобы скопировать ссылку для приложения."}
+                Repeater {
+                    model:app.portNames
+                    delegate:RowLayout {
+                        id:address
+                        required property string modelData
+                        required property int index
+                        readonly property bool configured:app.cfg.listeners[index]
+                        readonly property string host:"127.0.0.1:"+app.cfg.ports[index]
+                        Layout.fillWidth:true;Layout.minimumHeight:52
+                        ColumnLayout {
+                            spacing:0
+                            Txt {text:address.modelData;font.pixelSize:16;font.weight:500}
+                            Note {text:address.configured?address.host:"Выключен"}
+                            Note {visible:address.configured && !!text;text:app.portRequirement(address.index)}
+                        }
+                        Repeater {
+                            model:["HTTP","SOCKS5"]
+                            delegate:ActionButton {
+                                required property string modelData
+                                objectName:"copy"+modelData+address.index
+                                visible:address.configured;kind:"text";symbol:"\ue14d";text:modelData
+                                hint:"Скопировать "+text+" · "+address.modelData
+                                Accessible.name:hint
+                                onClicked:app.copy(text.toLowerCase()+"://"+address.host)
+                            }
+                        }
+                    }
+                }
+            }
+            Card {
+                visible:app.cfg.discord.bound!==undefined
+                Heading {text:"Discord"}
+                Note {text:app.cfg.discord.detail || ""}
+                Note {
+                    visible:app.cfg.discord.available===true
+                    text:(app.cfg.discord.bound && app.net.discordRoute?"Маршрут по правилам · "+app.net.discordRoute+". ":"")+
+                         "Общий прокси для чата и загрузок. Голосовой трафик UDP через Tor не проходит."
+                }
+                RowLayout {
+                    ActionButton {
+                        objectName:"discordBinding"
+                        enabled:!!app.cfg.discord.bound || !!app.cfg.discord.available
+                        text:app.cfg.discord.bound?"Отвязать Discord":"Привязать Discord"
+                        onClicked:backend.bindDiscord(!app.cfg.discord.bound)
+                    }
+                    ActionButton {kind:"text";text:"Проверить";onClicked:backend.syncDiscord()}
+                }
+            }
+            Card {
+                Heading {text:"Приватность"}
+                Toggle {id:privacy;objectName:"historyToggle";text:"История подключений";checked:app.cfg.history;hint:"До 60 записей за 30 минут";onClicked:backend.option("history",checked)}
+                Toggle {text:"Проверки доменов";hint:"Разрешить HTTPS-запросы через доступные каналы";checked:app.cfg.probes;onClicked:backend.option("probes",checked)}
+                ActionButton {text:"Очистить историю";kind:"text";onClicked:backend.clearTraffic()}
+            }
+            Card {
+                Tile {objectName:"restoreTile";text:"Вернуть рабочие настройки";symbol:"\uf053"
+                    detail:"Из сохранённой копии после успешного подключения"
+                    onClicked:{
+                        const summary=backend.previewRestore()
+                        if(summary){restoreDialog.summary=summary;restoreDialog.open()}
+                    }
+                }
+            }
+            Card {
+                Heading {text:"Dare 0.5.0 · Windows x64"}
+                Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
+                Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
+            }
+        }
+    }
+    component Sheet: Popup {
+        id:sheet
+        width:Math.min(app.width-48,560)
+        height:Math.min(app.height-48,implicitHeight)
+        anchors.centerIn:Overlay.overlay
+        modal:true;focus:true;padding:app.height<540?16:24
+        onVisibleChanged:if(visible && !app.reduceMotion)reveal.restart()
+        NumberAnimation {
+            id:reveal;target:sheet;property:"scale";from:.98;to:1;duration:100;easing.type:Easing.OutCubic
+        }
+        onAboutToShow:snack.close()
+        closePolicy:Popup.CloseOnEscape|Popup.CloseOnPressOutside
+        background:Rectangle {radius:28;color:app.high}
+        Overlay.modal:Rectangle {color:"#66000000"}
+    }
+    component Editor: ScrollView {
+        property alias value:area.text
+        property alias placeholder:area.placeholderText
+        Layout.fillWidth:true;Layout.preferredHeight:Math.min(212,app.height-268)
+        TextArea {
+            id:area
+            padding:12;color:app.ink
+            font.family:"Roboto";font.pixelSize:14
+            textFormat:TextEdit.PlainText
+            placeholderTextColor:app.subtle
+            wrapMode:TextEdit.Wrap
+            background:Rectangle{color:app.surface;radius:4}
+        }
+    }
+    Sheet {
+        id:restoreDialog
+        property string summary:""
+        onClosed:backend.cancelRestore()
+        ColumnLayout {
+            anchors.fill:parent;spacing:14
+            Heading {text:"Вернуть рабочие настройки?";font.pixelSize:22}
+            Note {text:restoreDialog.summary}
+            Note {text:"Dare заменит настройки подключения, мосты, профили WARP и маршруты. Удалённые записи могут вернуться. Активное соединение может прерваться."}
+            Note {text:"Автозапуск и параметры приватности сохранятся."}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                ActionButton {text:"Отмена";kind:"text";onClicked:restoreDialog.close()}
+                ActionButton {objectName:"restoreConfirm";text:"Восстановить";onClicked:{backend.restoreWorking();restoreDialog.close()}}
+            }
+        }
+    }
+    Sheet {
+        id:closeDialog
+        ColumnLayout {
+            anchors.fill:parent;spacing:16
+            Heading {text:"При закрытии окна";font.pixelSize:24}
+            Note {text:app.cfg.tray?"В трее Dare продолжит работу. Для полного выхода выберите «Выход» в меню значка.":"Значок отключён. Dare свернётся на панель задач."}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                ActionButton {text:"Выходить";kind:"text";onClicked:{backend.setCloseAction("quit");closeDialog.close()}}
+                ActionButton {text:app.cfg.tray?"В трей":"Свернуть";kind:"filled";onClicked:{backend.setCloseAction("tray");closeDialog.close()}}
+            }
+        }
+    }
+    Sheet {
+        id:logDialog
+        onOpened:{follow.checked=true;logArea.text=backend.journal();logArea.cursorPosition=logArea.length}
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            RowLayout {
+                Heading {text:"Журнал Tor";font.pixelSize:22}
+                ActionButton {symbol:"\ue5cd";kind:"text";hint:"Закрыть";onClicked:logDialog.close()}
+            }
+            Note {text:"До 300 событий. Адреса и ключи скрыты."}
+            ScrollView {
+                Layout.fillWidth:true;Layout.preferredHeight:Math.min(336,app.height-290)
+                TextArea {
+                    id:logArea;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap
+                    padding:12;color:app.ink;font.pixelSize:14;textFormat:TextEdit.PlainText
+                    placeholderText:"Событий пока нет";placeholderTextColor:app.subtle
+                    background:Rectangle{color:app.surface;radius:8}
+                }
+            }
+            RowLayout {
+                Toggle {id:follow;text:"Обновлять";checked:true}
+                ActionButton {symbol:"\ue14d";text:"Копировать";enabled:!!logArea.text;onClicked:app.copy(logArea.text)}
+            }
+        }
+        Timer {
+            running:logDialog.opened && follow.checked;interval:1000;repeat:true
+            onTriggered:{const s=backend.journal();if(logArea.text!==s){logArea.text=s;logArea.cursorPosition=logArea.length}}
+        }
+    }
+    Sheet {
+        id:modes
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Способ подключения";font.pixelSize:22}
+            Repeater {
+                model:app.cfg.transports
+                delegate:Tile {
+                    required property string modelData
+                    required property int index
+                    implicitHeight:app.height<540?48:54
+                    text:modelData;endSymbol:app.cfg.transport===text?"\ue5ca":""
+                    onClicked:{backend.mode(index);modes.close()}
+                }
+            }
+        }
+    }
+    component CountryEntry: RowLayout {
+        id:entry
+        property alias text:codes.text
+        property string label
+        Field {
+            id:codes
+            placeholderText:entry.label
+            topPadding:text?20:0;bottomPadding:0
+            Txt {visible:!!codes.text;text:entry.label;x:16;y:5;color:app.primary;font.pixelSize:12}
+        }
+        ActionButton {symbol:"\ue8b6";hint:"Поиск · "+entry.label;kind:"text";onClicked:{picker.target=entry;picker.open()}}
+        ActionButton {symbol:"\ue5cd";hint:"Очистить · "+entry.label;kind:"text";enabled:!!codes.text;onClicked:codes.clear()}
+    }
+    Sheet {
+        id:countryDialog
+        property int unknown:0
+        readonly property var values:["auto","0","1"]
+        onOpened:{
+            allow.text=app.cfg.allowed;exclude.text=app.cfg.exclude;deny.text=app.cfg.deny
+            strict.checked=app.cfg.strict_nodes;unknown=values.indexOf(app.cfg.geo_unknown)
+            countryScroll.contentItem.contentY=0
+        }
+        ColumnLayout {
+            anchors.fill:parent;spacing:8
+            RowLayout {
+                Heading {text:"Страны выхода";font.pixelSize:22}
+                ActionButton {text:"Применить набор стран";onClicked:{allow.text="nl de fi se no pl us it fr es";exclude.text="";deny.text="ru cn by kp ir sy vn cu ni ve";strict.checked=false;countryDialog.unknown=1}}
+            }
+            ScrollView {
+                id:countryScroll
+                Layout.fillWidth:true;Layout.preferredHeight:Math.min(countryFields.implicitHeight,app.height-208)
+                contentWidth:availableWidth;clip:true
+                ColumnLayout {
+                    id:countryFields
+                    width:countryScroll.availableWidth;spacing:8
+                    Note {text:"Введите коды или выберите страны через поиск. Пустые списки оставляют выбор за Tor."}
+                    CountryEntry {id:allow;label:"Разрешённые выходы"}
+                    CountryEntry {id:exclude;label:"Исключить на выходе"}
+                    CountryEntry {id:deny;label:"Исключить по всей цепочке"}
+                    Toggle {id:strict;text:"Строгое исключение";hint:"Только для всей цепочки"}
+                    Tile {
+                        text:"Исключать неизвестные страны"
+                        trailing:["Авто","Нет","Да"][countryDialog.unknown]
+                        onClicked:countryDialog.unknown=(countryDialog.unknown+1)%3
+                    }
+                    Note {
+                        visible:countryDialog.unknown!==1 && (countryDialog.unknown===2 || !!deny.text.trim())
+                        text:"Tor может отклонить мост без данных о стране, включая Snowflake. Чтобы разрешить такие узлы, выберите «Нет» выше."
+                    }
+                    Note {text:"Ограничения сокращают выбор узлов и могут ухудшить доступность и анонимность. Для .onion нет обычного выхода."}
+                }
+            }
+            RowLayout {
+                ActionButton {text:"Очистить";kind:"text";onClicked:{allow.text="";exclude.text="";deny.text="";strict.checked=false;countryDialog.unknown=0}}
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:countryDialog.close()}
+                ActionButton {text:"Сохранить";kind:"filled";onClicked:if(backend.geography(allow.text,exclude.text,deny.text,strict.checked,countryDialog.values[countryDialog.unknown]))countryDialog.close()}
+            }
+        }
+    }
+    Sheet {
+        id:picker
+        property var target:null
+        property string draft:""
+        onOpened:{draft=target.text;query.clear();query.forceActiveFocus();countryRows.positionViewAtBeginning()}
+        ColumnLayout {
+            anchors.fill:parent;spacing:8
+            Heading {text:picker.target?picker.target.label:"";font.pixelSize:22}
+            Field {
+                id:query
+                placeholderText:"Название или код страны"
+                leftPadding:60;rightPadding:52
+                background:Rectangle {color:app.container;radius:28}
+                Sym {x:24;text:"\ue8b6";anchors.verticalCenter:parent.verticalCenter}
+                ActionButton {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:"\ue5cd";kind:"text";visible:!!query.text;hint:"Очистить поиск";onClicked:query.clear()}
+                onTextChanged:countryRows.positionViewAtBeginning()
+                onAccepted:if(countryRows.count===1) picker.draft=backend.toggleCountry(picker.draft,countryRows.model[0].code)
+            }
+            ListView {
+                id:countryRows
+                Layout.fillWidth:true;Layout.preferredHeight:Math.min(336,app.height-292);clip:true
+                model:picker.visible?backend.countryList(query.text,picker.draft):[]
+                ScrollBar.vertical:ScrollBar {}
+                Note {anchors.centerIn:parent;visible:!countryRows.count;text:"Совпадений нет"}
+                delegate:Tile {
+                    required property var modelData
+                    width:ListView.view.width-12
+                    text:modelData.title;trailing:modelData.code.toUpperCase()
+                    endSymbol:modelData.chosen?"\ue5ca":""
+                    Accessible.checkable:true;Accessible.checked:modelData.chosen
+                    onClicked:{
+                        const y=countryRows.contentY
+                        picker.draft=backend.toggleCountry(picker.draft,modelData.code)
+                        countryRows.contentY=y
+                    }
+                }
+            }
+            RowLayout {
+                Txt {Layout.fillWidth:true;text:picker.draft.toUpperCase()||"Нет выбранных стран";color:app.subtle}
+                ActionButton {text:"Отмена";kind:"text";onClicked:picker.close()}
+                ActionButton {text:"Готово";kind:"filled";onClicked:{picker.target.text=picker.draft;picker.close()}}
+            }
+        }
+    }
+    Dialogs.FileDialog {
+        id:textFile
+        property bool forBridges:true
+        nameFilters:["Текстовые файлы (*.txt *.list *.conf)","Все файлы (*)"]
+        onAccepted:loadText(selectedFile)
+        function loadText(url) {
+            const value=backend.importText(url,forBridges)
+            if(!value)return
+            if(forBridges)bridgeInput.value+=(bridgeInput.value?"\n":"")+value
+            else {
+                if(url)sourceName.text=backend.importSource(url)
+                listInput.value=value
+            }
+        }
+    }
+    Sheet {
+        id:checkOff
+        property string key:""
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Разовая проверка"}
+            Note {text:"Проверить выключенный мост? Автоподключение к нему останется выключенным."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:checkOff.close()}
+                ActionButton {text:"Проверить";onClicked:{checkOff.close();backend.pingBridge(checkOff.key,true)}}
+            }
+        }
+    }
+    Sheet {
+        id:removeBridges
+        property int amount:0
+        property bool stopTor:false
+        onAboutToShow:stopTor=backend.stopsTor(bridgeInput.value)
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            Heading {text:removeBridges.amount===1?"Удалить мост?":"Удалить выбранные мосты?";font.pixelSize:22}
+            Note {visible:removeBridges.amount>1;text:"Количество мостов для удаления — "+removeBridges.amount}
+            Note {visible:removeBridges.stopTor;text:"Включённых мостов не останется. Dare выключит Tor и сохранит режим «Только из списка»."}
+            Note {text:"Удаление можно отменить до следующего изменения настроек."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:removeBridges.close()}
+                ActionButton {text:removeBridges.stopTor?"Удалить и выключить Tor":"Удалить";onClicked:{removeBridges.close();if(backend.saveBridges(bridgeInput.value))editBridges.close()}}
+            }
+        }
+    }
+    Dialogs.FileDialog {
+        id:qrFile
+        nameFilters:["QR (*.png *.jpg *.jpeg)"]
+        onAccepted:backend.scan(selectedFile)
+    }
+    Sheet {
+        id:editBridges
+        onClosed:if(app.net.task==="qr")backend.cancelTask()
+        onOpened:bridgeInput.value=backend.bridgeText()
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            RowLayout {
+                Heading {text:"Список мостов";font.pixelSize:22}
+                ActionButton {text:"Из файла";onClicked:{textFile.forBridges=true;textFile.open()}}
+                ActionButton {text:"Вставить";kind:"text";onClicked:{textFile.forBridges=true;textFile.loadText("")}}
+            }
+            Note {text:"По одному мосту на строку. При сохранении список будет заменён."}
+            RowLayout {
+                ActionButton {text:"QR из файла";enabled:!app.net.task;onClicked:qrFile.open()}
+                ActionButton {text:app.net.task==="qr"?"Остановить":"Камера";enabled:!app.net.task || app.net.task==="qr";onClicked:app.net.task?backend.cancelTask():backend.scan("")}
+                Note {visible:app.net.task==="qr";text:"Поиск QR · до 30 с"}
+            }
+            Image {source:app.net.frame;visible:!!app.net.frame;cache:false;Layout.preferredHeight:Math.min(140,app.height/5);Layout.fillWidth:true;fillMode:Image.PreserveAspectFit}
+            Editor {id:bridgeInput;Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368)-(app.net.frame?app.height/6:0));placeholder:"obfs4 …"}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:editBridges.close()}
+                ActionButton {
+                    text:"Сохранить";kind:"filled"
+                    onClicked:{
+                        const n=backend.removedBridges(bridgeInput.value)
+                        if(n>0){removeBridges.amount=n;removeBridges.open()}
+                        else if(n===0 && backend.saveBridges(bridgeInput.value))editBridges.close()
+                    }
+                }
+            }
+        }
+    }
+    Sheet {
+        id:resetDialog
+        ColumnLayout {
+            anchors.fill:parent;spacing:16
+            Heading {text:"Сбросить настройки Tor?";font.pixelSize:22}
+            Note {text:"Вернутся автоматический подбор, фоновая проверка и набор из четырёх мостов. Ограничения стран снимутся. Список и флаги мостов сохранятся."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:resetDialog.close()}
+                ActionButton {text:"Сбросить";onClicked:{backend.resetTor();resetDialog.close()}}
+            }
+        }
+    }
+    Sheet {
+        id:fallbackDialog
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Остальные домены";font.pixelSize:22}
+            Note {text:"Если выбрать прямое подключение, сайты увидят ваш обычный IP."}
+            Repeater {
+                model:["Tor","WARP","Напрямую","Авто"]
+                delegate:Tile {
+                    required property string modelData
+                    required property int index
+                    text:modelData;endSymbol:app.cfg.fallback===text?"\ue5ca":""
+                    onClicked:{backend.fallback(index);fallbackDialog.close()}
+                }
+            }
+        }
+    }
+    Sheet {
+        id:editRoute
+        property string group:""
+        property string original:""
+        property bool enabledRule:true
+        property int targetIndex:0
+        property int revision:0
+        function selectRule(row) {
+            group=row.group;original=row.key;enabledRule=row.active;targetIndex=row.target
+            revision=app.cfg.revision
+            editHost.text=row.key
+            open()
+        }
+        function submit(action) {
+            if(backend.editRule(group,original,editHost.text,targetIndex,action,revision))close()
+        }
+        ColumnLayout {
+            anchors.fill:parent;spacing:8
+            Heading {text:"Правило домена";font.pixelSize:22}
+            Field {id:editHost;readOnly:editRoute.group==="builtin";placeholderText:"Домен"}
+            Note {text:editHost.readOnly?"Сброс вернёт встроенное назначение.":"Для точного совпадения поставьте = перед доменом. Без него правило действует и для поддоменов."}
+            RowLayout {
+                Repeater {
+                    model:["Tor","WARP","Напрямую","Авто"]
+                    delegate:ActionButton {
+                        required property string modelData
+                        required property int index
+                        kind:editRoute.targetIndex===index?"filled":"tonal"
+                        text:modelData;onClicked:editRoute.targetIndex=index
+                    }
+                }
+            }
+            Note {visible:editRoute.targetIndex===2;text:"Сайт увидит ваш обычный IP."}
+            RowLayout {
+                ActionButton {text:editRoute.enabledRule?"Отключить":"Включить";kind:"text";onClicked:editRoute.submit("toggle")}
+                ActionButton {text:editHost.readOnly?"Сбросить":"Удалить";kind:"text";onClicked:editRoute.submit("delete")}
+                Item {Layout.fillWidth:true}
+                ActionButton {text:editRoute.group && !editHost.readOnly?"Сохранить как своё":"Сохранить";kind:"filled";onClicked:editRoute.submit("save")}
+            }
+        }
+    }
+    Sheet {
+        id:clearRules
+        onOpened:{dropMine.checked=false;dropImported.checked=false}
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Сбросить маршруты?";font.pixelSize:22}
+            Note {text:"Вернутся встроенные правила и автоматический выбор для остальных доменов. Прямые зоны будут выключены. Временные исключения сохранятся."}
+            Toggle {id:dropMine;text:"Удалить свои правила · "+app.cfg.ruleCount}
+            Toggle {id:dropImported;text:"Удалить импорт · "+app.cfg.imported}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:clearRules.close()}
+                ActionButton {text:"Сбросить";onClicked:if(backend.resetRoutes(dropMine.checked,dropImported.checked))clearRules.close()}
+            }
+        }
+    }
+    Sheet {
+        id:importRules
+        property var report: null
+        property bool loading:false
+        property string originalText:""
+        onClosed:loading=false
+        Connections {
+            target:backend
+            function onGeoReady(value) {
+                if(!importRules.loading)return
+                importRules.loading=false
+                if(listInput.value!==importRules.originalText){
+                    importRules.report={ok:false,text:"Текст изменён. Загрузите список заново."}
+                    return
+                }
+                if(!value){
+                    importRules.report={ok:false,text:"Не удалось загрузить оба списка через Tor. Попробуйте ещё раз."}
+                    return
+                }
+                listRoute.currentIndex=0
+                sourceName.text="itdoginfo · GeoBlock + Google AI"
+                listInput.value=value
+                previewList.clicked()
+            }
+        }
+        readonly property var routes:["Tor","WARP","Напрямую","Авто"]
+        onOpened:{otherRoute.currentIndex=app.cfg.fallbackIndex;report=null}
+        ColumnLayout {
+            anchors.fill:parent
+            RowLayout {
+                Heading {text:"Импорт списка";font.pixelSize:22}
+                ActionButton {text:"Из файла";onClicked:{textFile.forBridges=false;textFile.open()}}
+                ActionButton {text:"Вставить";kind:"text";onClicked:{textFile.forBridges=false;textFile.loadText("")}}
+            }
+            RowLayout {
+                Note {text:"Источник"}
+                Field {id:sourceName;text:"Switchy";placeholderText:"Название источника";maximumLength:80;onTextChanged:importRules.report=null}
+            }
+            ActionButton {
+                id:geoButton
+                kind:"text";enabled:!importRules.loading
+                text:importRules.loading?"Загрузка через Tor…":"GitHub · GeoBlock + Google AI → Tor"
+                hint:"Списки itdoginfo через Tor. Перед применением проверьте домены."
+                onClicked:{
+                    importRules.originalText=listInput.value
+                    importRules.loading=backend.fetchGeo()
+                }
+            }
+            Editor {id:listInput;Layout.preferredHeight:Math.min(112,Math.max(52,app.height-462));placeholder:"Домены или Switchy. Для обновления сохраните имя источника.";onValueChanged:importRules.report=null}
+            RowLayout {
+                Note {text:"Список"}
+                Choice {id:listRoute;model:importRules.routes;Accessible.name:"Домены списка";onCurrentIndexChanged:importRules.report=null}
+                Note {text:"Остальные"}
+                Choice {id:otherRoute;model:importRules.routes;Accessible.name:"Остальные домены";onCurrentIndexChanged:importRules.report=null}
+            }
+            Note {text:importRules.report?importRules.report.text:""}
+            RowLayout {
+                ActionButton {id:previewList;text:"Предпросмотр";onClicked:importRules.report=backend.preview(listInput.value,listRoute.currentIndex,sourceName.text,otherRoute.currentIndex)}
+                Item {Layout.fillWidth:true}
+                ActionButton {id:addList;text:"Добавить";kind:"filled";enabled:!importRules.loading && !!importRules.report && importRules.report.ok;onClicked:if(backend.accept(listInput.value,listRoute.currentIndex,sourceName.text,otherRoute.currentIndex))importRules.close()}
+            }
+        }
+    }
+    component PortRow: ColumnLayout {
+        id:portRow
+        required property int number
+        required property string problem
+        property alias text:input.text
+        property alias selected:box.checked
+        function edit() { input.forceActiveFocus();input.selectAll() }
+        signal submit()
+        Layout.fillWidth:true
+        spacing:2
+        RowLayout {
+            spacing:24
+            Toggle {
+                id:box;objectName:"portToggle"+portRow.number
+                text:app.portNames[portRow.number]
+                Layout.leftMargin:-12;Layout.rightMargin:-12
+                enabled:portRow.number!==0
+                checked:portRow.number===0
+                opacity:enabled?1:.82
+                Accessible.description:enabled?"":"Всегда включён"
+                onClicked:if(checked)portRow.edit()
+            }
+            Field {
+                id:input;objectName:"portField"+portRow.number
+                enabled:portRow.selected
+                opacity:enabled?1:.5
+                Layout.fillWidth:false;Layout.preferredWidth:126
+                Accessible.name:"Номер порта · "+app.portNames[portRow.number]
+                error:portRow.problem
+                inputMethodHints:Qt.ImhDigitsOnly
+                horizontalAlignment:TextInput.AlignHCenter
+                font.pixelSize:18;font.weight:500
+                onAccepted:portRow.submit()
+            }
+        }
+        Note {
+            visible:!!text
+            text:portRow.problem || (portRow.selected?app.portRequirement(portRow.number):"")
+            color:portRow.problem?app.warning:app.subtle
+        }
+    }
+    Sheet {
+        id:portsDialog
+        width:Math.min(app.width-48,460)
+        closePolicy:Popup.CloseOnEscape
+        property string message:""
+        property bool submitting:false
+        readonly property var errors:backend.portErrors(general.text,torPort.text,warpPort.text,torPort.selected,warpPort.selected)
+        readonly property bool dirty: Number(general.text)!==app.cfg.ports[0]
+            || torPort.selected!==app.cfg.listeners[1] || warpPort.selected!==app.cfg.listeners[2]
+            || (torPort.selected && Number(torPort.text)!==app.cfg.ports[1])
+            || (warpPort.selected && Number(warpPort.text)!==app.cfg.ports[2])
+        readonly property bool valid: !errors.some(v=>!!v)
+        function applyPorts() {
+            if (!valid || !dirty || submitting) return
+            submitting=true
+            const ok=backend.ports(general.text,torPort.text,warpPort.text,torPort.selected,warpPort.selected)
+            submitting=false
+            if(ok){ close(); app.toast("Порты сохранены") }
+        }
+        onAboutToShow:{
+            snack.close()
+            general.text=app.cfg.ports[0];torPort.text=app.cfg.ports[1];warpPort.text=app.cfg.ports[2]
+            torPort.selected=app.cfg.listeners[1];warpPort.selected=app.cfg.listeners[2]
+            message=""
+        }
+        onOpened:general.edit()
+        onErrorsChanged:message=""
+        ColumnLayout {
+            anchors.fill:parent;spacing:app.height<540?6:12
+            Heading {text:"Порты прокси";font.pixelSize:24}
+            Note {text:"127.0.0.1  ·  HTTP и SOCKS5"}
+            PortRow {id:general;number:0;problem:portsDialog.errors[0];onSubmit:portsDialog.applyPorts()}
+            PortRow {id:torPort;number:1;problem:portsDialog.errors[1];onSubmit:portsDialog.applyPorts()}
+            PortRow {id:warpPort;number:2;problem:portsDialog.errors[2];onSubmit:portsDialog.applyPorts()}
+            Note {
+                visible:!!text
+                color:portsDialog.message?app.warning:app.subtle
+                text:portsDialog.message || (app.net.running && portsDialog.dirty?"Соединение может ненадолго прерваться.":"")
+            }
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:portsDialog.close()}
+                ActionButton {
+                    objectName:"savePorts";text:"Сохранить";kind:"filled"
+                    enabled:portsDialog.dirty && portsDialog.valid && !portsDialog.submitting
+                    onClicked:portsDialog.applyPorts()
+                }
+            }
+        }
+    }
+    Sheet {
+        id:removeProfile
+        property int slot:0
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Удалить профиль WARP?";font.pixelSize:22}
+            Note {text:"Оригинальный файл на диске сохранится."}
+            RowLayout {Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:removeProfile.close()}
+                ActionButton {text:"Удалить";onClicked:{backend.removeProfile(removeProfile.slot);removeProfile.close()}}
+            }
+        }
+    }
+}

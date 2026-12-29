@@ -1,0 +1,229 @@
+"""Discord for Windows. Configure existing Shell links and any installed Drover.
+No installation of executables, changes to Run, or edits to the account profile.
+"""
+import base64
+from functools import lru_cache
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from model import STATE, load, save, PORT_MIN, BASE_MAX
+from win_platform import replace_state
+
+VERSION = re.compile(r"app-\d+(?:\.\d+){1,4}")
+PROXY = re.compile(rb"(?im)^([ \t]*proxy[ \t]*=[ \t]*)([^\r\n;#]*?)([ \t]*(?:[;#].*)?\r?)$")
+BACKUP = "discord-binding.json"
+# SHA-256 of version.dll in hdrover/discord-drover release archives.
+# Used for display only. A filename alone does not identify a build.
+VERSIONS = {
+    "e4a97ddbe0effe1431bf8fc9596a74d810a1d767e5a7b61b922b29882fab5824": "0.8",
+    "4ec839f1ecb25e7befb3a52d6ce521b0ec946da860002efeb527def045bd31c8": "0.9",
+    "8003609bbc0b66e47f0c1dac45366c702b1feb61ae8806b23105f5253d2e325e": "0.10",
+}
+
+
+@lru_cache(maxsize=8)
+def version(path, mtime, size):
+    if size <= 16 * 1024 * 1024:
+        with path.open("rb") as stream:
+            return VERSIONS.get(hashlib.file_digest(stream, "sha256").hexdigest())
+
+
+class Conflict(ValueError):
+    pass
+
+
+def shortcuts():
+    roaming = Path(os.environ["APPDATA"]) / "Microsoft"
+    return {
+        "start": roaming / "Windows/Start Menu/Programs/Discord Inc/Discord.lnk",
+        "pinned": roaming / "Internet Explorer/Quick Launch/User Pinned/TaskBar/Discord.lnk",
+        "desktop": Path.home() / "Desktop/Discord.lnk",
+    }
+
+
+def read(path):
+    if path.is_symlink() or path.parent.is_junction() or path.stat().st_size > 262144:
+        raise Conflict("Проверьте расположение файлов Discord.")
+    return path.read_bytes()
+
+
+def write(path, data):
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(data)
+        replace_state(tmp, path)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
+
+
+def configure_ini(data, port):
+    entries = list(PROXY.finditer(data))
+    sections = re.findall(rb"(?im)^\[([^\]]+)\]", data.removeprefix(b"\xef\xbb\xbf"))
+    if (len(entries) != 1 or [s.lower() for s in sections] != [b"drover"]
+            or not re.fullmatch(rb"(?i)(?:(?:http|socks5)://(?:127\.0\.0\.1|localhost):\d{1,5})?", entries[0][2])):
+        raise Conflict("У Drover нестандартный прокси. Проверьте drover.ini.")
+    start, end = entries[0].span(2)
+    return data[:start] + f"socks5://127.0.0.1:{port}".encode() + data[end:]
+
+
+def configure_link(data, root):
+    # Operate only on a scratch copy. Never interpolate a path or arguments
+    # into PowerShell source. Accept the standard Discord updater only.
+    script = r"""
+$ErrorActionPreference='Stop'
+$link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DARE_LINK)
+if ($link.TargetPath -notin @("$env:DARE_CLIENT\Discord.exe","$env:DARE_CLIENT\Update.exe") -or
+    $link.Arguments -notmatch '^\s*--processStart\s+"?Discord\.exe"?\s*$') {exit 3}
+if (!$link.IconLocation -or $link.IconLocation -eq ',0') { $link.IconLocation=$link.TargetPath+',0' }
+$link.TargetPath=$env:DARE_PY
+$link.Arguments='-I -B "'+$env:DARE_LAUNCH+'"'
+$link.Save()
+"""
+    with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+        path = Path(tmp) / "Discord.lnk"
+        path.write_bytes(data)
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                env=dict(os.environ, DARE_LINK=str(path), DARE_CLIENT=str(root),
+                                         DARE_PY=str(Path(__file__).parent / "bin/pythonw.exe"),
+                                         DARE_LAUNCH=str(Path(__file__).with_name("launch_discord.py"))),
+                                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=8)
+        if result.returncode:
+            raise Conflict("Проверьте команду запуска в ярлыке Discord.")
+        return read(path)
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+class Binding:
+    def __init__(self, local, links=None):
+        self.root = Path(local) / "Discord"
+        self.links = shortcuts() if links is None else links
+        self.file = STATE / BACKUP
+
+    def path(self, name):
+        if name in self.links:
+            return self.links[name]
+        if name == "root":
+            return self.root / "drover.ini"
+        if VERSION.fullmatch(name):
+            return self.root / name / "drover.ini"
+        raise Conflict("Повреждена копия настроек Discord.")
+
+    def detect(self):
+        if not (self.root / "Discord.exe").is_file() and not (self.root / "Update.exe").is_file():
+            raise Conflict("Discord не найден. Установите приложение для Windows.")
+        if self.root.is_junction() or self.root.is_symlink():
+            raise Conflict("Проверьте каталог Discord.")
+        apps = [p for p in self.root.glob("app-*") if VERSION.fullmatch(p.name) and (p / "Discord.exe").is_file()]
+        if not apps:
+            raise Conflict("Установка Discord ещё не завершена.")
+        latest = max(apps, key=lambda p: tuple(map(int, p.name[4:].split("."))))
+        ini = {}
+        mode = "Штатные ярлыки"
+        for folder in [self.root, *apps]:
+            if folder.is_symlink() or folder.is_junction():
+                raise Conflict("Проверьте папки версий Discord.")
+            path = folder / "drover.ini"
+            dll = folder / "version.dll"
+            if path.is_file() and dll.is_file():
+                name = "root" if folder == self.root else folder.name
+                ini[name] = read(path)
+                if folder in (latest, self.root):
+                    stat = dll.stat()
+                    tag = version(dll, stat.st_mtime_ns, stat.st_size)
+                    mode = "Drover " + (tag or "неизвестной версии")
+            elif folder == latest and "root" in ini and dll.is_file() and not path.exists():
+                # Recent Drover installations share one root configuration.
+                pass
+            elif (path.exists() or dll.exists()) and folder in (latest, self.root):
+                raise Conflict("Обнаружена неполная установка мода Discord. Проверьте Drover.")
+            if folder in (self.root, latest) and any((folder / f).exists() for f in
+                    ("winhttp.dll", "winmm.dll", "dinput8.dll", "resources/app/index.js")):
+                raise Conflict("Найден другой мод Discord. Проверьте его настройки прокси.")
+        links = {k: read(p) for k, p in self.links.items() if p.is_file()}
+        if not links:
+            raise Conflict("Штатный ярлык Discord не найден.")
+        for raw in links.values():
+            if b"--proxy-" in raw.replace(b"\0", b"").lower():
+                raise Conflict("В ярлыке уже задан прокси. Проверьте параметры запуска.")
+        return mode, {**ini, **links}
+
+    def apply(self, port):
+        if not PORT_MIN <= port <= BASE_MAX:
+            raise ValueError("port")
+        mode, targets = self.detect()
+        old = load(BACKUP, {})
+        runtime = str(Path(__file__).parent)
+        rows = old.get("files", {}).copy()
+        for key, data in targets.items():
+            current = encode(data)
+            link = key in self.links
+            if key in rows:
+                # A Discord update can restore the stock link or original ini.
+                # Repair only exact known copies. Leave foreign edits alone.
+                if current not in (rows[key]["before"], rows[key]["after"]):
+                    raise Conflict("Настройки Discord изменены другой программой.")
+                unchanged = old.get("runtime") == runtime if link else old["port"] == port
+                if unchanged:
+                    continue
+                original = rows[key]["before"]
+            else:
+                # An updater can carry the already bound ini into app-N+1.
+                original = next((r["before"] for r in rows.values()
+                                 if not link and r["after"] == current), current)
+            raw = base64.b64decode(original)
+            new = configure_link(raw, self.root) if link else configure_ini(raw, port)
+            rows[key] = dict(before=original, after=encode(new))
+        state = dict(mode=mode, port=port, files=rows, runtime=runtime)
+        if old != state or any(encode(data) != rows[key]["after"] for key, data in targets.items()):
+            self.commit(old, state, targets)
+
+    def remove(self):
+        old = load(BACKUP, {})
+        if not old:
+            return
+        targets = {}
+        for key, row in old["files"].items():
+            path = self.path(key)
+            if path.is_file():
+                data = read(path)
+                if encode(data) not in (row["after"], row["before"]):
+                    raise Conflict("Настройки Discord изменены извне. Копия сохранена.")
+                targets[key] = data
+        self.commit(old, {}, targets)
+
+    def commit(self, old, new, targets):
+        changed = []
+        try:
+            if new:
+                save(self.file, new)
+            for key, data in targets.items():
+                path = self.path(key)
+                replacement = base64.b64decode(new["files"][key]["after"] if new else old["files"][key]["before"])
+                if replacement == data:
+                    continue
+                if read(path) != data:
+                    raise Conflict("Файлы Discord изменились. Повторите попытку.")
+                write(path, replacement)
+                changed.append((path, data, replacement))
+            if not new:
+                self.file.unlink()
+        except Exception:
+            for path, data, replacement in reversed(changed):
+                if read(path) == replacement:
+                    write(path, data)
+            if old:
+                save(self.file, old)
+            else:
+                self.file.unlink(missing_ok=True)
+            raise

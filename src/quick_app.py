@@ -158,6 +158,23 @@ def task_directory():
                 time.sleep(.1)
 
 
+PROBE_LABELS = {"ok": "Успешно", "limited": "Ограничение", "failed": "Сбой"}
+
+
+def probe_result(snapshot):
+    """Only accept a coherent set of results from a diagnostics process."""
+    n, total = snapshot.get("n"), snapshot.get("total")
+    lines, outcomes = snapshot.get("lines"), snapshot.get("outcomes")
+    if not (type(n) is int and type(total) is int and 0 < n <= total
+            and isinstance(lines, list) and isinstance(outcomes, list)
+            and n == len(lines) == len(outcomes) and all(isinstance(s, str) for s in lines)
+            and all(isinstance(x, str) and x in PROBE_LABELS for x in outcomes)):
+        raise ValueError("Incomplete diagnostics")
+    summary = (f"Успешно {outcomes.count('ok')} · с ограничениями {outcomes.count('limited')}"
+               f" · сбоев {outcomes.count('failed')}")
+    return dict(done=n, total=total, lines=lines, outcomes=outcomes, summary=summary)
+
+
 class Backend(QObject):
     configChanged = Signal()
     networkChanged = Signal()
@@ -176,7 +193,8 @@ class Backend(QObject):
         self.taskCancel = threading.Event()
         self.task = ""
         self.taskReport = ""
-        self.probeStatus = dict(state="", done=0, total=0, title="", routes="", lines=[], path=0, service="Все")
+        self.probeStatus = dict(state="", done=0, total=0, title="", routes="", lines=[],
+                                outcomes=[], summary="", path=0, service="Все")
         self.checkRequest = None
         self.frame = ""
         self.timeline = []
@@ -1250,7 +1268,7 @@ class Backend(QObject):
                 else:
                     self.taskReport += f"\n{host} · TCP → {name(route)}"
         title, _, routes = self.taskReport.partition("\n")
-        self.probeStatus = dict(state="running", done=0, total=0, lines=[], title=title,
+        self.probeStatus = dict(state="running", done=0, total=0, lines=[], outcomes=[], summary="", title=title,
                                 routes=routes, path=index, service=service)
         self.runTask("diagnostics", [str(port), "udp" if udp else "tcp", service])
 
@@ -1263,9 +1281,21 @@ class Backend(QObject):
         title = self.taskReport
         self.poll()
 
+        def publish(partial):
+            self.probeStatus = dict(self.probeStatus, **partial)
+            heading, _, routes = title.partition("\n")
+            lines = [f"{heading} · выполнено {partial['done']} из {partial['total']}", partial["summary"]]
+            if routes:
+                lines.append(routes)
+            lines.extend(f"{PROBE_LABELS[outcome]} · {line}"
+                         for outcome, line in zip(partial["outcomes"], partial["lines"]))
+            self.taskReport = "\n".join(lines)
+            self.poll()
+
         def run():
             result = None
             ok = False
+            done = 0
             try:
                 with task_directory() as folder:
                     command = [ROOT/"bin/python.exe","-B","-I",ROOT/"win_task.py",folder,*args]
@@ -1275,18 +1305,17 @@ class Backend(QObject):
                             finished = process.poll() is not None
                             snap = worker.snapshot(folder/"result.json")
                             if kind == "diagnostics" and snap:
-                                self.probeStatus = dict(self.probeStatus, done=snap["n"],
-                                                        total=snap["total"], lines=snap["lines"])
-                                heading, _, routes = title.partition("\n")
-                                lines = [f"{heading} · выполнено {snap['n']} из {snap['total']}"]
-                                if routes:
-                                    lines.append(routes)
-                                self.taskReport = "\n".join([*lines, *snap["lines"]])
+                                partial = probe_result(snap)
+                                if partial["done"] > done:
+                                    done = partial["done"]
+                                    self.completed.emit(lambda data=partial: publish(data))
                             frame = load(folder/"frame.json","") if kind=="qr" else ""
                             if frame:
                                 self.frame = "data:image/jpeg;base64,"+base64.b64encode(bytes.fromhex(frame)).decode()
                             if finished or time.monotonic() >= deadline:
                                 ok = finished and process.returncode == 0
+                                if kind == "diagnostics":
+                                    ok = ok and bool(snap) and done == snap["total"]
                                 if ok and kind == "qr":
                                     result = "\n".join(load(folder/"candidate.json",[]))
                                 break

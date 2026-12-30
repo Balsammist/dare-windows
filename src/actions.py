@@ -313,6 +313,14 @@ def telegram_media(port):
 
 def diagnostics(port, udp, service=None, cancel=None, progress=None):
     proxy = ('127.0.0.1',port)
+
+    def anonymous(code):
+        # This request never authenticates. Report a reachable endpoint
+        # separately from a working user session.
+        if code not in (101, 200, 400, 401, 403, 429):
+            raise Problem(f'HTTP {code} · неожиданный ответ')
+        return 'limited', f'HTTP {code} · без авторизации'
+
     def api():
         result = curl(['curl','-q','-s','--max-time','12','--max-filesize','65536',
                          '--proxy',f'socks5h://127.0.0.1:{port}','--noproxy','',
@@ -321,8 +329,8 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
         if result.returncode:
             raise Problem(f'curl · код {result.returncode}')
         if b'unsupported_country' in body:
-            return 'HTTP '+str(int(code))+' · региональный отказ'
-        return 'HTTP '+str(int(code))+' без авторизации'
+            return 'limited', f'HTTP {int(code)} · региональный отказ'
+        return anonymous(int(code))
     def socket_status():
         import base64
         key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -333,7 +341,7 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
                        "-o",os.devnull,"-w","%{http_code}","https://api.openai.com/v1/realtime"],
                       capture_output=True)
         if result.stdout.isdigit() and int(result.stdout):
-            return f"HTTP {int(result.stdout)} · без авторизации"
+            return anonymous(int(result.stdout))
         raise Problem(f'curl · код {result.returncode}')
 
     def dc(i):
@@ -344,7 +352,7 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
             'Telegram DC4':lambda:dc(1),'Discord Gateway':lambda:discord(proxy),
             'Discord API':lambda:curl_check(proxy,'https://discord.com/api/v10/gateway',200),
             'Telegram медиа':lambda:telegram_media(port),
-            'Telegram Web':lambda:curl_check(proxy,'https://t.me/telegram',200),
+            'Telegram Web':lambda:curl_check(proxy,'https://web.telegram.org/',200),
             'YouTube HTTPS':lambda:curl_check(proxy,'https://www.youtube.com/generate_204',204),
             'ChatGPT HTTPS':lambda:curl_check(proxy,'https://chatgpt.com/',200)}
     if service in ('YouTube','Все'):
@@ -357,18 +365,29 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
         def udp_probe():
             stats = stun(proxy,count=3,metrics=True,timeout=1.5)
             median = stats['median']
-            return (f"UDP {stats['received']}/3 · потери {100*(3-stats['received'])/3:.0f}%"
-                    + (f" · медиана {median} мс" if median is not None else ''))
+            got = stats['received']
+            outcome = 'ok' if got == 3 else 'limited' if got else 'failed'
+            return outcome, (f"UDP {got}/3 · потери {100*(3-got)/3:.0f}%"
+                             + (f" · медиана {median} мс" if median is not None else ''))
         jobs['STUN'] = udp_probe
     from concurrent.futures import as_completed
     lines = []
 
     def run(job):
         if cancel and cancel.is_set():
-            return ''
+            return 'cancelled', ''
         start = time.monotonic()
-        text = job()
-        return text if text.endswith(' мс') else text + f' · {round((time.monotonic()-start)*1000)} мс'
+        try:
+            reply = job()
+            outcome, text = reply if isinstance(reply, tuple) else ('ok', reply)
+        except Exception as exc:
+            outcome, text = 'failed', explain(exc)
+            if isinstance(exc, ValueError) and not isinstance(exc, Problem):
+                match = re.match(r'(HTTP \d{3}\b|STUN UDP \d+/\d+)', str(exc))
+                text = match[1] if match else 'Неожиданный ответ сервиса'
+        if not text.endswith(' мс'):
+            text += f' · {round((time.monotonic()-start)*1000)} мс'
+        return outcome, text
 
     with ThreadPoolExecutor(5) as pool:
         futures = {pool.submit(run,job):label for label,job in jobs.items()}
@@ -378,17 +397,10 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
                     task.cancel()
                 break
             label = futures[future]
-            try:
-                result = future.result()
-                lines.append(label+' · '+result)
-            except Exception as exc:
-                reason = explain(exc)
-                if isinstance(exc,ValueError) and not isinstance(exc,Problem):
-                    match = re.match(r'(HTTP \d+|STUN UDP \d+/\d+)',str(exc))
-                    reason = match[1] if match else 'Неожиданный ответ сервиса'
-                lines.append(label+' · '+reason)
+            outcome, result = future.result()
+            lines.append(label+' · '+result)
             if progress:
-                progress(len(lines),len(jobs),lines[-1])
+                progress(len(lines),len(jobs),lines[-1],outcome)
     return '\n'.join(lines)
 
 def pending_candidate():

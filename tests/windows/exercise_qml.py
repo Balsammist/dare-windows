@@ -572,7 +572,7 @@ if os.name == "nt":
 
     complete = threading.Event()
     status.update(port=a.load()["port"], checked=1700000000)
-    result = dict(n=1, total=2, lines=["Discord Gateway · HTTPS · 87 мс"])
+    result = dict(n=1, total=2, lines=["Discord Gateway · HTTPS · 87 мс"], outcomes=["ok"])
     outcome = 0
 
     @contextmanager
@@ -623,10 +623,22 @@ if os.name == "nt":
             assert b.network["probe"]["state"] == "failed"
             assert w.grabWindow().save(str(out / "probe-failure.png"))
             outcome = 0
-            result.update(n=2, lines=[*result["lines"], "Discord API · HTTP 200 · 103 мс"])
+            click_item("probeRun")
+            wait_for(lambda: not b.task)
+            assert b.network["probe"]["state"] == "failed", "exit 0 with partial results"
+            result.update(n=2, lines=[*result["lines"], "Discord API · HTTP 503 · 103 мс"],
+                          outcomes=["ok", "failed"])
+            click_item("probeRun")
+            wait_for(lambda: not b.task)
+            assert "сбоев 1" in visual_item("probeSummary").property("text")
+            assert "Сбой · Discord API · HTTP 503" in b.network["report"]
+            assert w.grabWindow().save(str(out / "probe-mixed.png"))
+            result.update(lines=[result["lines"][0], "Discord API · HTTP 200 · 103 мс"],
+                          outcomes=["ok", "ok"])
             click_item("probeRun")
             wait_for(lambda: not b.task)
             assert b.network["probe"]["state"] == "finished" and "HTTP 200" in b.network["report"]
+            assert "Успешно 2" in b.network["report"] and "503" not in b.network["report"]
             assert w.grabWindow().save(str(out / "probe-result.png"))
             print("D01 simulated check, menu, progress, navigation, cancellation, partial result, error and retry OK")
         finally:

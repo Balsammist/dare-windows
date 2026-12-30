@@ -1048,19 +1048,37 @@ ApplicationWindow {
                     text:"Не удалось завершить все запросы. Проверьте подключение и повторите проверку."
                 }
                 Note {visible:!!text;text:tests.result.routes}
+                Note {
+                    objectName:"probeSummary"
+                    visible:!!text
+                    text:tests.result.summary || ""
+                    color:tests.result.outcomes.indexOf("failed")>=0?app.warning:app.ink
+                }
                 Repeater {
                     model:tests.result.lines.length
                     delegate:RowLayout {
                         required property int index
                         readonly property string line:tests.result.lines[index] || ""
+                        readonly property string outcome:tests.result.outcomes[index] || ""
                         readonly property int splitAt:line.indexOf(" · ")
                         Layout.fillWidth:true;spacing:12
+                        Sym {
+                            text:parent.outcome==="ok"?"\ue86c":parent.outcome==="limited"?"\ue88e":"\ue5cd"
+                            color:parent.outcome==="ok"?app.mint:parent.outcome==="limited"?app.subtle:app.warning
+                            font.pixelSize:18
+                            Accessible.ignored:false
+                            Accessible.role:Accessible.StaticText
+                            Accessible.name:parent.outcome==="ok"?"Успешно":parent.outcome==="limited"?"Ограничение":"Сбой"
+                        }
                         Txt {
                             text:parent.splitAt<0?"":parent.line.slice(0,parent.splitAt)
                             color:app.primary;font.weight:500;Layout.preferredWidth:152
                             wrapMode:Text.Wrap;elide:Text.ElideNone
                         }
-                        Note {text:parent.splitAt<0?parent.line:parent.line.slice(parent.splitAt+3)}
+                        Note {
+                            text:parent.splitAt<0?parent.line:parent.line.slice(parent.splitAt+3)
+                            color:parent.outcome==="failed"?app.warning:app.subtle
+                        }
                     }
                 }
             }

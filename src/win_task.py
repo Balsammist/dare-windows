@@ -61,11 +61,12 @@ def run():
         return
     from actions import diagnostics
 
-    lines = []
+    lines, outcomes = [], []
 
-    def progress(n, total, message):
+    def progress(n, total, message, outcome):
         lines.append(message)
-        save(folder/"result.json", dict(n=n, total=total, lines=lines))
+        outcomes.append(outcome)
+        save(folder/"result.json", dict(n=n, total=total, lines=lines, outcomes=outcomes))
 
     diagnostics(int(sys.argv[2]), sys.argv[3]=="udp", sys.argv[4], progress=progress)
 

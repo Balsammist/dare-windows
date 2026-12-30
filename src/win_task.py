@@ -63,13 +63,17 @@ def scan(path, folder):
                 break
             image = sink.videoFrame().toImage()
             if not image.isNull():
-                lines = qr_lines(image)
+                try:
+                    lines = qr_lines(image)
+                except ValueError:
+                    # An unrelated QR in view must not stop the camera.
+                    lines = []
                 if lines:
                     save(folder/"candidate.json", lines)
                     return
                 data = preview(image)
                 if data:
-                    save(folder/"frame.json", data)
+                    save(folder/"frame.json", {"jpeg": data})
             time.sleep(.12)
         raise ValueError
     finally:

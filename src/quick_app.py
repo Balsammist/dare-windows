@@ -1378,7 +1378,7 @@ class Backend(QObject):
                                 if partial["done"] > done:
                                     done = partial["done"]
                                     self.completed.emit(lambda data=partial: publish(data))
-                            frame = load(folder/"frame.json","") if kind=="qr" else ""
+                            frame = load(folder/"frame.json", {}).get("jpeg") if kind=="qr" else ""
                             if frame:
                                 self.frame = "data:image/jpeg;base64,"+base64.b64encode(bytes.fromhex(frame)).decode()
                             if finished or time.monotonic() >= deadline:

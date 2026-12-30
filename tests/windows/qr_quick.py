@@ -76,5 +76,7 @@ sink.setVideoFrame(QVideoFrame(frame.convertToFormat(QImage.Format_ARGB32)))
 sample = sink.videoFrame().toImage()
 assert win_task.qr_lines(sample) == [line]
 assert QImage.fromData(bytes.fromhex(win_task.preview(sample))).width() > 0
+assert backend.saveBridges(received[0])
+assert q.load()["bridges"] == [line]
 assert QCamera.NoError == QCamera.Error.NoError
 print("QR preview, Cyrillic filename, cancellation, invalid rows, invalid PNG and recovery OK")

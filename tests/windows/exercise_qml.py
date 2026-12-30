@@ -76,6 +76,11 @@ def click_item(name):
     QTest.qWait(250)
 
 
+def button_radius(name):
+    return next(child.property("radius") for child in visual_item(name).childItems()
+                if child.metaObject().indexOfProperty("radius") >= 0)
+
+
 original = a.load()
 assert not b.previewRestore()
 a.save(a.STATE / "working.json", dict(original, login=True, history=True))
@@ -311,7 +316,17 @@ for prefix in ("manual\n", "\ufeffmanual\r\n", "automatic\r\n"):
     file.write_bytes((prefix + b.bridgeText()).encode())
     assert b.importText(QUrl.fromLocalFile(str(file)), True) == b.bridgeText()
 evaluate("app.navigate(0)")
+QTest.qWait(180)
+assert button_radius("connect") == 20
+idle_network = b.current
+b.current = dict(idle_network, running=True)
+b.networkChanged.emit()
+QTest.qWait(180)
+assert button_radius("connect") == 12
+b.current = idle_network
+b.networkChanged.emit()
 click_item("portsShortcut")
+assert button_radius("connect") == 20 and button_radius("portsShortcut") == 12
 assert evaluate("general.selected && !torPort.selected && !warpPort.selected")
 assert not visual_item("portToggle0").isEnabled() and visual_item("portField0").isEnabled()
 assert not visual_item("savePorts").isEnabled()
@@ -337,6 +352,8 @@ evaluate('warpPort.text="25006"')
 assert evaluate("!!warpPort.problem && !portsDialog.valid")
 QTest.keyClick(w, Qt.Key_Escape)
 assert a.load() == saved_ports
+QTest.qWait(180)
+assert button_radius("portsShortcut") == 20
 click_item("portsShortcut")
 click_item("portToggle1")
 for key in (Qt.Key_9, Qt.Key_0, Qt.Key_5, Qt.Key_0):

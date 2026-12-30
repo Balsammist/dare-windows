@@ -220,9 +220,12 @@ class Backend(QObject):
         self.revision = 0
         self.pending = None
         self.current = {}
+        self.tunnel = None
         self.discord = None
         self.discordInfo = {}
         if os.name == "nt":
+            from win_tun import Session
+            self.tunnel = Session()
             from win_discord import Binding
             self.discord = Binding(LOCAL_APPS)
             self.syncDiscord()
@@ -1369,8 +1372,20 @@ class Backend(QObject):
             self.poll()
 
     @Slot()
+    def toggleTun(self):
+        if not self.tunnel:
+            return
+        if self.tunnel.busy:
+            self.tunnel.stop()
+        elif self.runner and self.current.get("tunnel", {}).get("available") and not worker.stop.is_set():
+            self.tunnel.start(self.visible["port"])
+        self.poll()
+
+    @Slot()
     def toggle(self):
         if self.runner:
+            if self.tunnel:
+                self.tunnel.stop()
             self.taskCancel.set()
             self.cancel.set()
             self.sourceCancel.set()
@@ -1540,7 +1555,9 @@ class Backend(QObject):
         totals = traffic.get("totals") or [None,None]
         counters = [str(traffic.get("active","—")) if traffic.get("active") is not None else "—",
                     *[f"{v/1048576:.1f} МиБ" if v is not None else "—" for v in totals], metric("Proxy") or "—"]
+        port = s.get("port") if phase == "online" and s.get("port") == self.visible["port"] else None
         n = dict(
+            tunnel=self.tunnel.tick(port) if self.tunnel else {},
             events=self.events, checking=self.checkRequest is not None,
             probe=dict(self.probeStatus), cancelling=bool(self.task and self.taskCancel.is_set()),
             alerts=", ".join(name(v) for v in s.get("degraded",[])),
@@ -1585,13 +1602,15 @@ class Backend(QObject):
         if n != self.current:
             self.current = n
             self.networkChanged.emit()
-        if self.runner or self.batch or self.fetching or self.task:
+        if self.runner or self.batch or self.fetching or self.task or (self.tunnel and self.tunnel.busy):
             if not self.timer.isActive():
                 self.timer.start()
         elif hasattr(self, "timer"):
             self.timer.stop()
 
     def shutdown(self):
+        if self.tunnel:
+            self.tunnel.stop()
         self.taskCancel.set()
         self.sourceCancel.set()
         self.cancel.set()

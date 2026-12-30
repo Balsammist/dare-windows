@@ -11,16 +11,28 @@ TARGETS = {"Tor": "https://check.torproject.org/api/ip",
            "WARP": "https://www.cloudflare.com/cdn-cgi/trace"}
 
 
+def failure(result):
+    # Keep raw errors out of the evidence. They may include addresses and cert details.
+    text = result.stderr.lower()
+    stage = next((name for marker, name in (
+        (b"connection was reset", "reset"), (b"connection reset", "reset"),
+        (b"failed to receive handshake", "handshake-read"),
+        (b"initializeSecurityContext".lower(), "schannel"),
+        (b"certificate", "certificate"), (b"proxy connect", "proxy-connect"),
+        (b"socks5", "socks5"), (b"timeout", "timeout")) if marker in text), "unknown")
+    return f"curl-{result.returncode}-{stage}"
+
+
 def request(port, scheme, channel):
     started = time.monotonic()
     try:
         result = subprocess.run(
             [str(Path(os.environ["SystemRoot"]) / "System32/curl.exe"), "-q",
              "--proxy", f"{scheme}://127.0.0.1:{port}", "--noproxy", "",
-             "-fs", "--max-filesize", "32768", "--max-time", "18", TARGETS[channel]],
+             "-fsS", "--max-filesize", "32768", "--max-time", "18", TARGETS[channel]],
             capture_output=True, timeout=22, creationflags=subprocess.CREATE_NO_WINDOW)
         if result.returncode:
-            return f"curl-{result.returncode}"
+            return failure(result)
         if channel == "Tor":
             ok = json.loads(result.stdout).get("IsTor") is True
         else:
@@ -94,9 +106,13 @@ def main():
                                                    ("mixed", args.mixed, args.web))
                       for scheme in ("http", "socks5h")}
             results = {k: v.result() for k, v in checks.items()}
+            # Only repeat the public idempotent test request. Preserve every initial failure.
+            retry = {key: request(args.tor, key.split(".")[1], "Tor")
+                     for key, value in results.items()
+                     if key.startswith("tor.") and str(value).startswith("curl-35-")}
             failures += sum(type(value) is not int for value in results.values())
             print(json.dumps(dict(sample=index+1, seconds=round(time.monotonic()-start),
-                                  core=current[0], tor=current[1], ms=results)), flush=True)
+                                  core=current[0], tor=current[1], ms=results, tls_retry=retry)), flush=True)
     print(json.dumps(dict(requests=4*args.count, failures=failures, process_changes=changes,
                           missing_upstream=missing)))
     return int(bool(failures or changes or missing))

@@ -25,7 +25,9 @@ tunnel_client.py
 win_discord.py
 win_moat.py
 win_platform.py
+win_player.py
 win_task.py
 win_tor.py
+win_tun.py
 worker.py
 youtube.mjs

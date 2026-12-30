@@ -733,6 +733,37 @@ assert w.grabWindow().save(str(out / "ports-small.png"))
 QTest.keyClick(w, Qt.Key_Escape)
 assert not evaluate("portsDialog.visible")
 print("G04 compact 600x480 keyboard and reduced motion OK")
+if os.name == "nt":
+    import win_tun
+    assert not visual_item("tunButton").isEnabled()
+    assert evaluate("app.versionLabel").startswith("0.6.0 dev")
+    print("Packaged label", evaluate("app.versionLabel"))
+    from types import SimpleNamespace
+    b.runner = SimpleNamespace(is_alive=lambda: True)
+    status = dict(phase="online", port=b.visible["port"], routes={"Web":"Primary"}, tests={})
+    try:
+        def fake_status(path):
+            return status if path == "status.json" else {}
+        with patch.object(a.worker, "snapshot", side_effect=fake_status), patch.object(
+                win_tun, "spawn", side_effect=__import__("ctypes").WinError(1223)) as spawn:
+            b.poll()
+            QTest.qWait(160)
+            click_item("tunButton")
+            assert evaluate("tunDialog.opened")
+            assert w.grabWindow().save(str(out/"tun-dialog.png"))
+            click_item("tunCancel")
+            assert not spawn.called
+            click_item("tunButton")
+            click_item("tunConfirm")
+            b.poll()
+            assert b.tunnel.code == 1223 and not b.tunnel.busy
+            for _ in range(4):
+                b.poll()
+            assert spawn.call_count == 1 and not a.load()["tun"]
+    finally:
+        b.runner = None
+        b.poll()
+    print("N01 explicit click, cancel and rejected UAC, no auto-retry")
 w.hide()
 engine.deleteLater()
 app.sendPostedEvents(engine, a.QEvent.DeferredDelete)

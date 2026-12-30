@@ -124,6 +124,8 @@ class Shell:
         self.menu.addAction("Свернуть", self.hide)
         self.menu.addSeparator()
         self.connect_action = self.menu.addAction("Подключить", backend.toggle)
+        self.tun_active = False
+        self.tun_action = self.menu.addAction("Выключить TUN", self.disconnect_tun)
         self.menu.addAction("Проверить", backend.check)
         self.menu.addAction("Диагностика", self.diagnostics)
         self.menu.addSeparator()
@@ -175,9 +177,25 @@ class Shell:
             client.deleteLater()
         self.show()
 
+    def disconnect_tun(self):
+        # A menu left open across a disconnect must not start a new UAC request.
+        if self.backend.tunnel and self.backend.tunnel.busy:
+            self.backend.toggleTun()
+
     def update(self):
         net = self.backend.network
-        self.tray.setToolTip("Dare · " + net["heading"])
+        state = net["tunnel"]["state"]
+        if self.tun_active and state != "active":
+            warning = "TUN отключается. Приложения могут выходить в сеть напрямую."
+            if self.window.isVisible() and self.window.windowState() != Qt.WindowMinimized:
+                self.backend.notice.emit(warning)
+            elif self.tray.isVisible():
+                self.tray.showMessage("Dare", warning, QSystemTrayIcon.Warning, 7000)
+        self.tun_active = state == "active"
+        self.tun_action.setVisible(net["tunnel"]["busy"])
+        self.tun_action.setEnabled(state in ("active", "starting"))
+        self.tun_action.setText("Отменить запуск TUN" if state == "starting" else "Выключить TUN")
+        self.tray.setToolTip("Dare · " + net["heading"] + (" · TUN" if state == "active" else ""))
         self.tray.setVisible(self.backend.config["tray"])
         self.connect_action.setText("Отключить" if net["running"] else "Подключить")
         self.connect_action.setEnabled(net["phase"] != "stopping")

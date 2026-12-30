@@ -25,9 +25,9 @@ $root = Join-Path $PSScriptRoot "../../evidence/preview-$([guid]::NewGuid())"
 $root = (New-Item -ItemType Directory -Path $root -Force).FullName
 Write-Output $root
 $failed = @()
-foreach ($test in 'build_inputs.py', 'profile_quick.py', 'discord_binding.py', 'diagnostics.py', '../route-parity.py', '../v050.py', '../tor-rescue.py',
-                  '../standalone-policy.py', 'bridge_switch.py', 'offline_quick.py', 'supervise_quick.py', 'exercise_qml.py',
-                  'atomic_settings.py', 'queue_quick.py', 'port_conflict.py', 'qr_quick.py', 'shell_quick.py', 'render_quick.py') {
+foreach ($test in 'build_inputs.py', 'player_package.py', 'profile_quick.py', 'discord_binding.py', 'diagnostics.py', '../route-parity.py', '../v050.py', '../tor-rescue.py',
+                  '../standalone-policy.py', 'bridge_switch.py', 'offline_quick.py', 'supervise_quick.py', 'tun_guard.py', 'exercise_qml.py',
+                  'atomic_settings.py', 'queue_quick.py', 'port_conflict.py', 'qr_quick.py', 'shell_quick.py', 'login_matrix.py', 'render_quick.py') {
     if ($Portable -and $test -eq 'exercise_qml.py') { continue }
     $name = [IO.Path]::GetFileNameWithoutExtension($test)
     $dir = (New-Item -ItemType Directory -Path (Join-Path $root $name)).FullName

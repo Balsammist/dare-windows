@@ -517,7 +517,7 @@ def unchanged(cfg):
 def session_matches(cfg, current):
     ignored = ('tray','close_action','login','login_hidden','login_connect')
     if os.name=='nt':
-        ignored += BRIDGE_FIELDS
+        ignored += BRIDGE_FIELDS + ('tun',)
     return all(cfg.get(k)==current.get(k) for k in cfg.keys() | current.keys() if k not in ignored)
 
 
@@ -755,6 +755,9 @@ def run_sessions():
         try:
             save(STATE/'status.json',dict(phase='starting'))
             cfg = load()
+            if os.name == 'nt':
+                # The Windows guard is session-only and never activated by a restored profile.
+                cfg['tun'] = False
             if not cfg['tun'] and Path('/sys/class/net/dare0').exists():
                 command(0)
             session(cfg)

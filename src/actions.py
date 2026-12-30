@@ -244,6 +244,12 @@ def accept(slot, raw, *, retry_ports=False, expected=None):
 
 def youtube_video(port):
     windows = os.name == 'nt'
+    if windows:
+        from win_player import prepare, PlayerError
+        try:
+            prepare(ROOT)
+        except PlayerError as exc:
+            return 'limited', str(exc)
     node = ROOT/'player/node.exe' if windows else 'node'
     if not windows and not all(shutil.which(v) for v in ('chromium','node')):
         raise Problem('Для проверки видео установите chromium и nodejs.')

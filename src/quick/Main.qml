@@ -49,7 +49,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.5.0 dev"
+    readonly property string versionLabel:"0.6.0 dev"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -397,7 +397,7 @@ ApplicationWindow {
                 }
             }
         }
-        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:(app.expanded?"Dare  ":"")+app.versionLabel;color:app.subtle;font.pixelSize:12}
+        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:app.expanded?"Dare  "+app.versionLabel:app.versionLabel.split(" ")[0];color:app.subtle;font.pixelSize:12}
     }
     Item {
         id:main
@@ -479,6 +479,24 @@ ApplicationWindow {
                     endSymbol:"\ue14d";implicitHeight:48
                     Accessible.name:"Скопировать адрес прокси "+text
                     onClicked:app.copy(text)
+                }
+                RowLayout {
+                    visible:!!app.net.tunnel.state
+                    Layout.fillWidth:true
+                    ColumnLayout {
+                        spacing:2
+                        Heading { text:"Системный TUN";font.pixelSize:16 }
+                        Note {
+                            text:app.net.tunnel.detail || ""
+                            color:app.net.tunnel.state==="active"?app.mint:app.net.tunnel.state==="error"?app.warning:app.subtle
+                        }
+                    }
+                    ActionButton {
+                        objectName:"tunButton"
+                        enabled:app.net.tunnel.state!=="stopping" && (!!app.net.tunnel.available || !!app.net.tunnel.busy)
+                        text:app.net.tunnel.state==="starting"?"Отменить":app.net.tunnel.busy?"Выключить TUN":"Включить TUN"
+                        onClicked:if(app.net.tunnel.busy)backend.toggleTun();else tunDialog.open()
+                    }
                 }
             }
             GridLayout {
@@ -1455,6 +1473,24 @@ ApplicationWindow {
             placeholderTextColor:app.subtle
             wrapMode:TextEdit.Wrap
             background:Rectangle{color:app.surface;radius:4}
+        }
+    }
+    Sheet {
+        id:tunDialog
+        ColumnLayout {
+            anchors.fill:parent;spacing:14
+            Heading {text:"Включить системный TUN?";font.pixelSize:22}
+            Note {text:"Экспериментальная функция. Dare изменит маршруты и DNS Windows для всех приложений. Соединения могут прерваться. Не включайте одновременно с другим VPN."}
+            Note {text:"Windows запросит права для DareTun.exe. При выходе или перезапуске прокси TUN отключится. Трафик снова сможет идти напрямую."}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                ActionButton {objectName:"tunCancel";text:"Отмена";kind:"text";onClicked:tunDialog.close()}
+                ActionButton {
+                    objectName:"tunConfirm";text:"Включить";kind:"filled"
+                    enabled:!!app.net.tunnel.available && !app.net.tunnel.busy
+                    onClicked:{tunDialog.close();backend.toggleTun()}
+                }
+            }
         }
     }
     Sheet {

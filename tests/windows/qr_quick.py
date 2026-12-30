@@ -4,7 +4,10 @@ from pathlib import Path
 import time
 
 import quick_app as q
-import cv2
+import zxingcpp as zx
+from PySide6.QtGui import QImage, QTransform
+from PySide6.QtMultimedia import QCamera, QVideoFrame, QVideoSink
+import win_task
 
 
 out = Path(os.environ["TEMP"])
@@ -20,13 +23,18 @@ line = "192.0.2.8:443 " + "A" * 40
 image = out / "Проверка мостов.png"
 
 
-def encode(text):
-    code = cv2.QRCodeEncoder_create().encode(text)
-    padded = cv2.copyMakeBorder(code, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
-    pixels = cv2.resize(padded, None, fx=10, fy=10, interpolation=cv2.INTER_NEAREST)
-    ok, png = cv2.imencode(".png", pixels)
-    assert ok
-    image.write_bytes(png.tobytes())
+def encode(text, small=False):
+    code = zx.write_barcode_to_image(zx.create_barcode(text, zx.BarcodeFormat.QRCode),
+                                     scale=2 if small else 8)
+    h, w = memoryview(code).shape
+    pixels = bytes(code)
+    if small:
+        pixels = pixels.translate(bytes(22 + value//4 for value in range(256)))
+    frame = QImage(pixels, w, h, w, QImage.Format_Grayscale8)
+    if small:
+        frame = frame.transformed(QTransform().rotate(90))
+    assert frame.save(str(image))
+    return frame.copy()
 
 
 def scan(cancel=False):
@@ -56,7 +64,17 @@ assert not received and notices
 image.write_bytes(b"invalid PNG")
 scan()
 assert not received and notices
-encode(line)
+frame = encode(line, small=True)
 scan()
 assert received == [line]
+image = image.with_suffix(".jpg")
+assert frame.save(str(image))
+scan()
+assert received == [line]
+sink = QVideoSink()
+sink.setVideoFrame(QVideoFrame(frame.convertToFormat(QImage.Format_ARGB32)))
+sample = sink.videoFrame().toImage()
+assert win_task.qr_lines(sample) == [line]
+assert QImage.fromData(bytes.fromhex(win_task.preview(sample))).width() > 0
+assert QCamera.NoError == QCamera.Error.NoError
 print("QR preview, Cyrillic filename, cancellation, invalid rows, invalid PNG and recovery OK")

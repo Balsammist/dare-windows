@@ -1813,7 +1813,7 @@ ApplicationWindow {
             anchors.fill:parent;spacing:8
             RowLayout {
                 Heading {text:"Страны выхода";font.pixelSize:22}
-                ActionButton {text:"Применить набор стран";onClicked:{allow.text="nl de fi se no pl us it fr es";exclude.text="";deny.text="ru cn by kp ir sy vn cu ni ve";strict.checked=false;countryDialog.unknown=1}}
+                ActionButton {text:"По умолчанию";onClicked:{allow.text=app.cfg.defaultExits;exclude.text="";deny.text="";strict.checked=false;countryDialog.unknown=0}}
             }
             NamedScroll {
                 id:countryScroll
@@ -1834,8 +1834,11 @@ ApplicationWindow {
                 ColumnLayout {
                     id:countryFields
                     width:countryScroll.availableWidth-20;spacing:8
-                    Note {text:"Введите коды или выберите страны через поиск. Пустые списки оставляют выбор за Tor."}
-                    CountryEntry {id:allow;label:"Разрешённые выходы"}
+                    Note {text:"Выход · "+(allow.text.trim().toUpperCase() || "выбирает Tor")
+                        +(exclude.text.trim()?"\nБез выходов · "+exclude.text.trim().toUpperCase():"")
+                        +(deny.text.trim()?"\nБез узлов · "+deny.text.trim().toUpperCase():"")}
+                    CountryEntry {id:allow;label:"Предпочтительные выходы"}
+                    Heading {text:"Исключения";font.pixelSize:16}
                     CountryEntry {id:exclude;label:"Исключить на выходе"}
                     CountryEntry {id:deny;label:"Исключить по всей цепочке"}
                     Toggle {id:strict;text:"Строгое исключение";hint:"Только для всей цепочки"}

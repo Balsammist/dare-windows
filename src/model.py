@@ -93,6 +93,9 @@ def load(name='settings.json', default=None):
         if name not in ('settings.json','working.json','previous.json'):
             return data
         cfg = {**DEFAULT, **data}
+        # Legacy profiles without exit preferences used unrestricted Tor.
+        if 'exit_nodes' not in data:
+            cfg['exit_nodes'] = []
         # Preserve explicitly configured ports from older Windows profiles.
         for channel in ('tor', 'warp'):
             if channel+'_listener' not in data and data.get(channel+'_port') is not None:

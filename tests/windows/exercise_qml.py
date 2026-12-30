@@ -215,7 +215,7 @@ for d in (
         if not evaluate(d + ".visible"):
             break
     assert not evaluate(d + ".visible"), (d, "Escape did not close dialog")
-evaluate("countryDialog.open();picker.target=allow;picker.open()")
+evaluate("countryDialog.open();picker.target=exclude;picker.open()")
 QTest.qWait(120)
 for _ in range(12):
     QTest.keyClick(w, Qt.Key_Down)
@@ -243,7 +243,7 @@ assert b.toggleCountry("ExitNodes {de},{fr}", "de") == "fr"
 assert b.geography("nl de", "", "ru", False)
 assert not b.geography("ru", "", "ru", False)
 b.resetTor()
-assert not a.load()["exit_nodes"]
+assert a.load()["exit_nodes"] == a.countries.DEFAULT_EXITS
 b.undo()
 assert a.load()["exit_nodes"] == ["nl", "de"]
 evaluate('app.inspectHost("example.org")')

@@ -367,11 +367,13 @@ class Backend(QObject):
             transport=TRANSPORTS[MODES.index(c["mode"])],
             bridges=[row(b, i) for i, b in enumerate(c["bridges"])],
             revision=self.revision,
+            defaultExits=" ".join(countries.FACTORY["exit_nodes"]),
             allowed=" ".join(c["exit_nodes"]),
             deny=" ".join(c["exclude_nodes"]),
             exclude=" ".join(c["exclude_exits"]),
-            countries=(" · ".join(x.upper() for x in c["exit_nodes"]) or "Автоматически")
-            + ("  ·  есть исключения" if c["exclude_exits"] or c["exclude_nodes"] else ""),
+            countries=(f"Стран выхода · {len(c['exit_nodes'])}" if c["exit_nodes"] else "Автоматически")
+            + (f"  ·  исключено {len(c['exclude_exits']) + len(c['exclude_nodes'])}"
+               if c["exclude_exits"] or c["exclude_nodes"] else ""),
             ruleCount=len(c["rules"]),
             imported=sum(map(len, c["imports"].values())),
             undo=self.before is not None,

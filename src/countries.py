@@ -11,12 +11,13 @@ import os
 ROOT=Path(__file__).resolve().parent
 
 FIELDS = dict(exit_nodes='ExitNodes', exclude_exits='ExcludeExitNodes', exclude_nodes='ExcludeNodes')
+DEFAULT_EXITS = 'nl de fi se no pl us it fr es'.split()
 FACTORY = dict(mode='smart', country='ru', pool_size=4, background=True, strict_nodes=False,
-               geo_unknown='auto', exit_nodes=[], exclude_exits=[], exclude_nodes=[])
+               geo_unknown='auto', exit_nodes=DEFAULT_EXITS.copy() if os.name=='nt' else [], exclude_exits=[], exclude_nodes=[])
 
 
 def preset():
-    return dict(exit_nodes='nl de fi se no pl us it fr es'.split(),
+    return dict(exit_nodes=DEFAULT_EXITS.copy(),
                 exclude_nodes='ru cn by kp ir sy vn cu ni ve'.split(),
                 exclude_exits=[], strict_nodes=False, geo_unknown='0' if os.name=='nt' else 'auto')
 

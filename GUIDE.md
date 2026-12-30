@@ -1,4 +1,4 @@
-# Dare 0.5.0 · Windows x64 · Qt Quick
+# Dare 0.5.0 dev · Windows x64 · Qt Quick
 
 ### Discord без TUN
 

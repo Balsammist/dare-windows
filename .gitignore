@@ -8,3 +8,13 @@
 __pycache__/
 *.py[cod]
 *.key
+*.pem
+*.dmp
+*.lnk
+*.ini
+*.db
+/src/**/*.json
+!/src/countries-ru.json
+!/src/stockholm-transport.json
+**/private/
+**/evidence/

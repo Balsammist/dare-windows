@@ -49,6 +49,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
+    readonly property string versionLabel:"0.5.0 dev"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -396,7 +397,7 @@ ApplicationWindow {
                 }
             }
         }
-        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:app.expanded?"Dare  0.5.0":"0.5.0";color:app.subtle;font.pixelSize:12}
+        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:(app.expanded?"Dare  ":"")+app.versionLabel;color:app.subtle;font.pixelSize:12}
     }
     Item {
         id:main
@@ -1421,7 +1422,7 @@ ApplicationWindow {
                 }
             }
             Card {
-                Heading {text:"Dare 0.5.0 · Windows x64"}
+                Heading {text:"Dare "+app.versionLabel+" · Windows x64"}
                 Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
                 Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
             }

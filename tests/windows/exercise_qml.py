@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import os
+import re
 import threading
 from unittest.mock import patch
 import quick_app as a
@@ -15,7 +16,7 @@ if os.name == "nt":
     PySide6.__path__.append(str(testdir))
 from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QRawFont
 from PySide6.QtTest import QTest
 from PySide6.QtQml import QQmlExpression
 
@@ -26,6 +27,10 @@ a.save(a.STATE / "settings.json", dict(a.load(), zones=False))
 app = a.QGuiApplication([])
 for f in ("Roboto.ttf", "Symbols.ttf"):
     assert QFontDatabase.addApplicationFont(str(a.ROOT / "quick/fonts" / f)) >= 0
+symbols = QRawFont(str(a.ROOT / "quick/fonts/Symbols.ttf"), 24)
+qml = (a.ROOT / "quick/Main.qml").read_text(encoding="utf8")
+for code in set(re.findall(r"\\u([eEfF][0-9a-fA-F]{3})", qml)):
+    assert symbols.supportsCharacter(int(code, 16)), f"Missing Material symbol U+{code}"
 b = a.Backend()
 assert not b.timer.isActive()
 engine = a.QQmlApplicationEngine()

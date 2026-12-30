@@ -673,9 +673,26 @@ ApplicationWindow {
                                 color:bridgeRow.testing?app.secondaryContainer:app.surface
                                 RowLayout {
                                     anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
-                                    Sym {
-                                        text:bridgeRow.testing?"\ue425":bridgeRow.modelData.passed?"\ue5ca":bridgeRow.modelData.measured?"\ue002":"\ue640"
-                                        color:latency.color
+                                    Item {
+                                        implicitWidth:24;implicitHeight:24
+                                        Sym {
+                                            anchors.centerIn:parent
+                                            visible:!bridgeRow.testing
+                                            text:bridgeRow.modelData.passed?"\ue5ca":bridgeRow.modelData.measured?"\ue5cd":"\ue640"
+                                            color:latency.color
+                                            font.pixelSize:bridgeRow.modelData.measured && !bridgeRow.modelData.passed?16:24
+                                        }
+                                        Rectangle {
+                                            anchors.centerIn:parent
+                                            visible:bridgeRow.testing || (bridgeRow.modelData.measured && !bridgeRow.modelData.passed)
+                                            width:20;height:20;radius:10;color:"transparent"
+                                            border.width:2;border.color:latency.color
+                                            Item {
+                                                anchors.fill:parent;visible:bridgeRow.testing
+                                                Rectangle {x:9;y:4;width:2;height:7;radius:1;color:latency.color}
+                                                Rectangle {x:9;y:9;width:6;height:2;radius:1;color:latency.color}
+                                            }
+                                        }
                                     }
                                     Txt {
                                         id:latency;objectName:"bridgeLatency"+bridgeRow.index

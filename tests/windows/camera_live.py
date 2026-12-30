@@ -32,7 +32,11 @@ for attempt in range(2):
         assert not sample.isNull()
         print("Preview", attempt+1, sample.width(), sample.height())
     finally:
-        backend.cancelTask()
+        if attempt:
+            backend.shutdown()
+            assert not backend.task_thread.is_alive()
+        else:
+            backend.cancelTask()
         wait(lambda: not backend.task)
     assert not backend.frame and not list(q.STATE.glob("*/frame.json"))
     assert not q.load()["bridges"]

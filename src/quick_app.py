@@ -232,6 +232,7 @@ class Backend(QObject):
         self.pingInfo = dict(key="", done=0, total=0, ok=0, status="", stopping=False)
         self.cancel = threading.Event()
         self.bridge_thread = None
+        self.task_thread = None
         self.source_thread = None
         self.before = None
         self.restore_snapshot = None
@@ -1412,7 +1413,8 @@ class Backend(QObject):
                     self.poll()
                 self.completed.emit(finish)
 
-        threading.Thread(target=run,daemon=True).start()
+        self.task_thread = threading.Thread(target=run, daemon=True)
+        self.task_thread.start()
 
     @Slot()
     def clearTraffic(self):
@@ -1690,9 +1692,14 @@ class Backend(QObject):
         worker.stop.set()
         worker.wake.set()
         deadline = time.monotonic() + 5
-        for thread in (self.bridge_thread, self.source_thread, self.runner, self.geo_thread):
+        for thread in (self.bridge_thread, self.task_thread, self.source_thread, self.runner, self.geo_thread):
             if thread and thread is not threading.current_thread():
                 thread.join(max(0, deadline - time.monotonic()))
+        # Queued Qt callbacks may never run after aboutToQuit.
+        if self.bridge_thread and not self.bridge_thread.is_alive():
+            self.batch = ""
+        if self.task_thread and not self.task_thread.is_alive():
+            self.task = self.frame = ""
 
 
 def download_geoblock(port):

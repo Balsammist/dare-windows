@@ -143,10 +143,16 @@ ApplicationWindow {
         }
     }
     component Launcher: AbstractButton {
+        id:launcher
         // Track the actual opener, including repeated rows and nested sheets.
         property var openedDialog:null
-        readonly property bool expanded:!!openedDialog && openedDialog.visible
-        onExpandedChanged:if(!expanded)openedDialog=null
+        readonly property bool dialogVisible:!!openedDialog && openedDialog.visible
+        Connections {
+            target:launcher.openedDialog
+            function onVisibleChanged() {
+                if(!target.visible)launcher.openedDialog=null
+            }
+        }
         function present(target) {
             openedDialog=target
             target.open()
@@ -158,7 +164,7 @@ ApplicationWindow {
         property bool selectable:false
         property bool selected:false
         property bool engaged:false
-        readonly property bool activeShape:selected || expanded || engaged
+        readonly property bool activeShape:selected || dialogVisible || engaged
         property string kind:selected?"filled":"tonal"
         readonly property bool showFocus:visualFocus && backend.keyboardFocus
         Accessible.checkable:selectable
@@ -324,7 +330,7 @@ ApplicationWindow {
         Keys.onEnterPressed:click()
         hoverEnabled:true
         Accessible.name:[text,detail,trailing].filter(s=>s.length).join(", ")
-        background: RowState {control:tile;engaged:tile.expanded || tile.engaged}
+        background: RowState {control:tile;engaged:tile.dialogVisible || tile.engaged}
         contentItem:RowLayout {
             spacing:12
             ChannelIcon {visible:!!tile.symbol;symbol:tile.symbol;tint:tile.tint;Layout.preferredWidth:24}
@@ -588,7 +594,7 @@ ApplicationWindow {
                     onClicked:backend.option("tor",checked)
                 }
                 Line {}
-                Tile {text:"Способ подключения";symbol:"\ue9f4";trailing:app.cfg.transport;onClicked:present(modes)}
+                Tile {text:"Способ подключения";symbol:"\ue9f4";detail:app.cfg.transport;onClicked:present(modes)}
                 Tile {text:"Страны выхода";symbol:"\ue894";detail:app.cfg.countries;onClicked:present(countryDialog)}
             }
             Card {
@@ -1973,18 +1979,30 @@ ApplicationWindow {
         onOpened:{previous=backend.bridgeText();bridgeInput.value=adding?"":previous}
         ColumnLayout {
             anchors.fill:parent;spacing:12
-            RowLayout {
-                Heading {text:editBridges.adding?"Новые мосты":"Список мостов";font.pixelSize:22}
-                ActionButton {text:"Из файла";onClicked:{textFile.forBridges=true;present(textFile)}}
-                ActionButton {text:"Вставить";kind:"text";onClicked:{textFile.forBridges=true;textFile.loadText("")}}
-            }
+            Heading {text:editBridges.adding?"Новые мосты":"Список мостов";font.pixelSize:22}
             Note {text:editBridges.adding?"По одному мосту на строку. Сохранённые мосты останутся.":"По одному мосту на строку. При сохранении список будет заменён."}
             RowLayout {
-                ActionButton {text:"QR из файла";enabled:!app.net.task;onClicked:present(qrFile)}
-                ActionButton {text:app.net.task==="qr"?"Остановить":"Камера";enabled:!app.net.task || app.net.task==="qr";onClicked:app.net.task?backend.cancelTask():backend.scan("")}
-                Note {visible:app.net.task==="qr";text:"Поиск QR · до 30 с"}
+                Layout.fillWidth:true;spacing:8;uniformCellSizes:true
+                ActionButton {
+                    Layout.fillWidth:true;text:"Вставить";hint:"Вставить из буфера обмена"
+                    onClicked:{textFile.forBridges=true;textFile.loadText("")}
+                }
+                ActionButton {
+                    Layout.fillWidth:true;text:"Из файла";hint:"Открыть текстовый файл"
+                    onClicked:{textFile.forBridges=true;present(textFile)}
+                }
+                ActionButton {
+                    Layout.fillWidth:true;text:"QR-файл";hint:"Прочитать QR-код с изображения"
+                    enabled:!app.net.task;onClicked:present(qrFile)
+                }
+                ActionButton {
+                    Layout.fillWidth:true;engaged:app.net.task==="qr"
+                    text:engaged?"Стоп":"Камера";hint:engaged?"Остановить поиск":"Сканировать QR-код"
+                    enabled:!app.net.task || engaged;onClicked:engaged?backend.cancelTask():backend.scan("")
+                }
             }
-            Image {source:app.net.frame;visible:!!app.net.frame;cache:false;Layout.preferredHeight:Math.min(140,app.height/5);Layout.fillWidth:true;fillMode:Image.PreserveAspectFit}
+            Note {visible:app.net.task==="qr";text:"Поиск QR-кода · до 30 с"}
+            Image {source:app.net.frame;visible:!!app.net.frame;cache:false;Layout.preferredHeight:Math.min(140,app.height-394);Layout.fillWidth:true;fillMode:Image.PreserveAspectFit}
             Editor {id:bridgeInput;label:"Список мостов";Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368)-(app.net.frame?app.height/6:0));placeholder:"obfs4 …"}
             RowLayout {
                 Item {Layout.fillWidth:true}

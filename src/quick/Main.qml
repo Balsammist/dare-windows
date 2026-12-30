@@ -268,7 +268,7 @@ ApplicationWindow {
         delegate:ItemDelegate {
             required property int index
             required property var modelData
-            width:choice.popup.availableWidth;height:48
+            width:choice.popup.availableWidth-(choices.contentHeight>choices.height?16:0);height:48
             highlighted:index===choice.highlightedIndex
             contentItem:Txt {text:modelData;color:index===choice.currentIndex?app.primary:app.ink}
             background:Rectangle {radius:10;color:parent.highlighted?app.secondaryContainer:app.high}
@@ -429,7 +429,7 @@ ApplicationWindow {
             scrollLabel:app.titles[app.page]
             anchors {left:parent.left;right:parent.right;top:bar.bottom;bottom:parent.bottom}
             contentWidth:availableWidth
-            contentHeight:active.height+24
+            contentHeight:active.height>availableHeight?active.height+24:active.height
             ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
             Loader {
                 id:active
@@ -883,7 +883,6 @@ ApplicationWindow {
                 id:warpScroll
                 scrollLabel:"Параметры WARP"
                 clip:true
-                ScrollBar.vertical.policy:warpForm.implicitHeight>height?ScrollBar.AlwaysOn:ScrollBar.AsNeeded
                 visible:!warpEditor.textMode
                 enabled:!app.cfg.profileBusy
                 Layout.fillWidth:true;Layout.fillHeight:true
@@ -891,7 +890,7 @@ ApplicationWindow {
                 ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
                 ColumnLayout {
                     id:warpForm
-                    width:warpScroll.availableWidth-16
+                    width:warpScroll.availableWidth-20
                     spacing:8
                     Repeater {
                         id:warpFields
@@ -1604,15 +1603,19 @@ ApplicationWindow {
     component PersistentBar: ScrollBar {
         id:barHandle
         policy:ScrollBar.AsNeeded
+        visible:policy!==ScrollBar.AlwaysOff && size>0 && size<1 && (vertical?height:width)>0
         interactive:true
         hoverEnabled:true
-        padding:2
-        minimumSize:Math.min(1,28/Math.max(1,vertical?height:width))
+        // Keep the hit area at the edge but inset the thumb on all sides.
+        padding:6
+        leftPadding:vertical?4:6
+        topPadding:vertical?6:4
+        minimumSize:Math.min(1,28/Math.max(1,vertical?availableHeight:availableWidth))
         contentItem:Rectangle {
-            implicitWidth:8;implicitHeight:8;radius:4
+            implicitWidth:6;implicitHeight:6;radius:3
             color:barHandle.pressed?app.primary:barHandle.hovered?app.subtle:"#8e909b"
         }
-        background:Rectangle {color:app.surface;radius:6;opacity:0.55}
+        background:null
     }
     component NamedScroll: ScrollView {
         id:view
@@ -1636,7 +1639,7 @@ ApplicationWindow {
         FormArea {
             id:area
             Accessible.name:parentEditor.label
-            padding:12;color:app.ink
+            padding:12;rightPadding:22;color:app.ink
             font.family:"Roboto";font.pixelSize:14
             textFormat:TextEdit.PlainText
             placeholderTextColor:app.subtle
@@ -1708,7 +1711,7 @@ ApplicationWindow {
                 TextArea {
                     id:logArea;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap
                     Accessible.name:"Журнал Tor"
-                    padding:12;color:app.ink;font.pixelSize:14;textFormat:TextEdit.PlainText
+                    padding:12;rightPadding:22;color:app.ink;font.pixelSize:14;textFormat:TextEdit.PlainText
                     placeholderText:"Событий пока нет";placeholderTextColor:app.subtle
                     background:Rectangle{color:app.surface;radius:8}
                 }
@@ -1786,7 +1789,7 @@ ApplicationWindow {
                 contentWidth:availableWidth;clip:true
                 ColumnLayout {
                     id:countryFields
-                    width:countryScroll.availableWidth;spacing:8
+                    width:countryScroll.availableWidth-20;spacing:8
                     Note {text:"Введите коды или выберите страны через поиск. Пустые списки оставляют выбор за Tor."}
                     CountryEntry {id:allow;label:"Разрешённые выходы"}
                     CountryEntry {id:exclude;label:"Исключить на выходе"}
@@ -1858,7 +1861,7 @@ ApplicationWindow {
                     Keys.onDownPressed:countryRows.focusRow(index+1)
                     Keys.onUpPressed:if(index===0)query.forceActiveFocus(Qt.BacktabFocusReason);else countryRows.focusRow(index-1)
                     onActiveFocusChanged:if(activeFocus)countryRows.positionViewAtIndex(index,ListView.Contain)
-                    width:ListView.view.width-12
+                    width:ListView.view.width-16
                     text:modelData.title;trailing:modelData.code.toUpperCase()
                     endSymbol:modelData.chosen?"\ue5ca":""
                     Accessible.checkable:true;Accessible.checked:modelData.chosen

@@ -179,6 +179,17 @@ for d in (
     if d in ("editBridges", "importRules"):
         editor = "bridgeInput" if d == "editBridges" else "listInput"
         before = evaluate(editor + ".value")
+        evaluate(editor + '.value=""')
+        QTest.qWait(80)
+        assert not evaluate(editor + ".ScrollBar.vertical.visible"), d
+        evaluate(editor + '.value="line\\n".repeat(80)')
+        QTest.qWait(80)
+        assert evaluate(editor + ".ScrollBar.vertical.visible"), d
+        assert evaluate(editor + ".ScrollBar.vertical.rightPadding") >= 6
+        evaluate(editor + '.value="line"')
+        QTest.qWait(80)
+        assert not evaluate(editor + ".ScrollBar.vertical.visible"), d
+        evaluate(editor + ".value=" + repr(before))
         for _ in range(10):
             if evaluate(editor + ".activeFocus"):
                 break

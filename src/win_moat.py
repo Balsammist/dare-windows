@@ -151,6 +151,7 @@ def fetch(cfg, transport, cancel=None):
 
 
 requested = threading.Event()
+manual_active = threading.Event()
 network_changed = threading.Event()
 fetch_lock = threading.Lock()
 
@@ -253,6 +254,7 @@ def supply():
                     due = last_change = time.monotonic()
             manual = requested.is_set()
             if manual:
+                manual_active.set()
                 requested.clear()
             try:
                 count = reserve(load())
@@ -261,6 +263,9 @@ def supply():
                 before = count
             except (ValueError, OSError):
                 due = time.monotonic()+60
+            finally:
+                if manual:
+                    manual_active.clear()
             cancel.wait(2)
 
     thread = threading.Thread(target=run, daemon=True)

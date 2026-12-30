@@ -150,6 +150,7 @@ finally:
     b.poll()
 evaluate("app.page=5")
 for d in (
+    "addBridges",
     "checkOff",
     "registration",
     "exportPrompt",
@@ -432,9 +433,7 @@ if os.name == "nt":
         return dict(at=0, ok=False)
 
     def batch_button():
-        return next(x for x in w.findChildren(QQuickItem)
-                    if x.isVisible() and x.property("text") == (b.network["batch"] or "Пинг всех мостов")
-                    and x.metaObject().indexOfMethod("click()") >= 0)
+        return visual_item("checkBridges")
 
     with patch.object(a.worker, "inspect_bridge", inspect):
         evaluate("app.navigate(1)")

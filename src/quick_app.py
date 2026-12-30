@@ -176,6 +176,21 @@ def probe_result(snapshot):
 
 
 class Backend(QObject):
+    keyboardChanged = Signal()
+
+    @Property(bool, notify=keyboardChanged)
+    def keyboardFocus(self):
+        return self._keyboard
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind in (QEvent.KeyPress, QEvent.MouseButtonPress, QEvent.TouchBegin):
+            keyboard = kind == QEvent.KeyPress
+            if self._keyboard != keyboard:
+                self._keyboard = keyboard
+                self.keyboardChanged.emit()
+        return False
+
     configChanged = Signal()
     networkChanged = Signal()
     notice = Signal(str)
@@ -188,6 +203,9 @@ class Backend(QObject):
     def __init__(self):
         super().__init__()
         self.completed.connect(self.finish)
+        self._keyboard = False
+        if QGuiApplication.instance():
+            QGuiApplication.instance().installEventFilter(self)
         self.runner = None
         self.sourceCancel = threading.Event()
         self.taskCancel = threading.Event()
@@ -211,6 +229,7 @@ class Backend(QObject):
         self.profileMessage = ""
         self.started = None
         self.batch = ""
+        self.pingInfo = dict(key="", done=0, total=0, ok=0, status="", stopping=False)
         self.cancel = threading.Event()
         self.bridge_thread = None
         self.source_thread = None
@@ -295,6 +314,11 @@ class Backend(QObject):
                 details.append("Проверка " + time.strftime("%d.%m %H:%M", time.localtime(h["next"])))
             return dict(
                 identity=bridges.digest(b),
+                latency=h.get("ms") if h.get("ok") else None,
+                measured=bool(h),
+                passed=bool(h.get("ok")),
+                transport=tag,
+                origin=source,
                 detail=" · ".join(details),
                 title=f"{i + 1}  ·  {tag}  ·  {source}",
                 active=b not in c["disabled"],
@@ -687,6 +711,16 @@ class Backend(QObject):
         except ValueError:
             return "Введите домен без протокола и пути"
 
+    @Slot(str, int, result=int)
+    def ruleIndex(self, domain, revision):
+        try:
+            key = domain_key(domain.strip())
+            if "|" + key not in self.disabled:
+                return routing.DESTS.index(self.route_tables[""][key])
+        except (KeyError, ValueError):
+            pass
+        return -1
+
     @Slot(str, int)
     def rule(self, d, i):
         try:
@@ -946,13 +980,16 @@ class Backend(QObject):
     def fetchBridges(self):
         if os.name != "nt" or self.fetching:
             return
-        from win_moat import requested, replenish
+        from win_moat import requested, replenish, manual_active
         if self.runner and load()["tor"]:  # Use the existing worker queue.
+            if manual_active.is_set() or requested.is_set():
+                return
             requested.set()
+            self.poll()
             return
         self.sourceCancel.clear()
         self.fetching = True
-        self.timer.start()
+        self.poll()
 
         def finish():
             self.fetching = False
@@ -988,6 +1025,8 @@ class Backend(QObject):
     def ping(self, index=-1, allow_disabled=False):
         if self.batch:
             self.cancel.set()
+            self.pingInfo.update(stopping=True, status="Останавливаем проверку…")
+            self.poll()
             return
         cfg = load()
         lines = [b for j,b in enumerate(cfg["bridges"])
@@ -995,19 +1034,42 @@ class Backend(QObject):
         if not lines:
             return self.notice.emit("Нет включённых мостов")
         self.cancel.clear()
-        self.batch = "Отмена"
-        self.timer.start()
+        total = len(lines)
+        self.pingInfo = dict(key="", done=0, total=total, ok=0, status="", stopping=False)
+
+        def advance(n):
+            if not self.cancel.is_set():
+                self.batch = f"Отмена · {n} из {total}"
+                self.pingInfo.update(key=bridges.digest(lines[n-1]), status=f"Проверяем мост {n} из {total}")
+            self.poll()
+
+        def recorded(ok):
+            self.pingInfo["done"] += 1
+            self.pingInfo["ok"] += int(ok)
+            self.refresh()
+            self.poll()
+
+        def finish():
+            info = self.pingInfo
+            self.batch = ""
+            status = "Отменено" if self.cancel.is_set() else "Готово" if info["done"] == total else "Проверка прервана"
+            info.update(key="", stopping=False, status=f"{status} · Проверено {info['done']} из {total} · Успешно {info['ok']}")
+            self.poll()
+
+        advance(1)
 
         def check():
             try:
                 for n, b in enumerate(lines, 1):
                     if self.cancel.is_set():
                         break
-                    self.batch = f"Отмена · {n} из {len(lines)}"
-                    bridges.check_one(b, worker.inspect_bridge, self.cancel)
-                    self.completed.emit(self.refresh)
+                    if n > 1:
+                        self.completed.emit(lambda n=n: advance(n))
+                    result = bridges.check_one(b, worker.inspect_bridge, self.cancel)
+                    if result is not None:
+                        self.completed.emit(lambda ok=bool(result.get("ok")): recorded(ok))
             finally:
-                self.batch = ""
+                self.completed.emit(finish)
 
         self.bridge_thread = threading.Thread(target=check, daemon=True)
         self.bridge_thread.start()
@@ -1197,6 +1259,7 @@ class Backend(QObject):
         if self.runner and self.visible["warp"]:
             save(STATE / "check-profile", SLOTS[i])
             self.check()
+            self.notice.emit("Запрошена проверка профиля WARP")
             return
 
         def test():
@@ -1222,6 +1285,9 @@ class Backend(QObject):
             return
         if self.runner and (reset or self.visible["probes"]):
             save(STATE/"request.json",dict(domain=host, reset=reset))
+            self.notice.emit("Сбрасываем исключение…" if reset else "Проверка путей запрошена")
+        else:
+            self.notice.emit("Для проверки включите подключение и проверки доменов")
 
     @Slot()
     def cancelTask(self):
@@ -1427,6 +1493,10 @@ class Backend(QObject):
         if self.bridge_stamp != self.bridgeStamp():
             self.refresh(from_poll=True)
         source = worker.snapshot("source.json")
+        fetching = self.fetching
+        if os.name == "nt" and self.runner:
+            from win_moat import requested, manual_active
+            fetching = fetching or requested.is_set() or manual_active.is_set()
         message = source.get("message","")
         if source.get("retry",0)>time.time() and self.runner and self.visible["transport"]==TRANSPORTS[0]:
             message += " · Повтор в " + time.strftime("%H:%M",time.localtime(source["retry"]))
@@ -1569,8 +1639,9 @@ class Backend(QObject):
             detail=detail,
             percent=now,
             batch=self.batch,
+            pingInfo=dict(self.pingInfo),
             source=message,
-            fetching=self.fetching,
+            fetching=fetching,
             tor=tor if self.visible["tor"] else "Выключен",
             torMs=metric("Tor.tcp"),
             warpMs=metric("Primary.tcp"),

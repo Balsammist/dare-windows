@@ -145,7 +145,12 @@ ApplicationWindow {
     component ActionButton: AbstractButton {
         id: b
         property string symbol: ""
-        property string kind: "tonal"
+        property bool selectable:false
+        property bool selected:false
+        property string kind:selected?"filled":"tonal"
+        readonly property bool showFocus:visualFocus && backend.keyboardFocus
+        Accessible.checkable:selectable
+        Accessible.checked:selected
         property int symbolSize:solo?24:18
         property bool solo: !text
         property string hint: ""
@@ -164,11 +169,11 @@ ApplicationWindow {
         ToolTip.delay: 550
         background: Rectangle {
             implicitHeight: 40; color: b.bg
-            radius: b.down?8:height/2
-            border.width: b.visualFocus?2:0
+            radius: b.down?8:b.selected?12:height/2
+            border.width: b.showFocus?2:0
             border.color: b.fg
             Behavior on radius { enabled:!app.reduceMotion; NumberAnimation {duration: 120} }
-            Rectangle {anchors.fill:parent;radius:parent.radius;color:b.fg;opacity:b.down||b.visualFocus?.1:b.hovered?.08:0}
+            Rectangle {anchors.fill:parent;radius:parent.radius;color:b.fg;opacity:b.down||b.showFocus?.1:b.hovered?.08:0}
         }
         topInset: 4;bottomInset: 4;leftInset: solo?4:0;rightInset: solo?4:0
         contentItem: Item {
@@ -252,8 +257,8 @@ ApplicationWindow {
         opacity:enabled?1:.55
         background:Rectangle {
             radius:12;color:choice.down?app.secondaryContainer:app.high
-            border.width:choice.visualFocus?2:1
-            border.color:choice.visualFocus?app.primary:choice.hovered?app.subtle:app.outline
+            border.width:choice.visualFocus && backend.keyboardFocus?2:1
+            border.color:choice.visualFocus && backend.keyboardFocus?app.primary:choice.hovered?app.subtle:app.outline
         }
         indicator:Sym {
             x:choice.width-width-10;anchors.verticalCenter:parent.verticalCenter
@@ -277,7 +282,7 @@ ApplicationWindow {
                 id:choices;clip:true;implicitHeight:contentHeight
                 model:choice.popup.visible?choice.delegateModel:null
                 currentIndex:choice.highlightedIndex
-                ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка вариантов"}
+                ScrollBar.vertical:PersistentBar {Accessible.name:"Прокрутка вариантов"}
             }
         }
     }
@@ -286,7 +291,7 @@ ApplicationWindow {
         required property var control
         radius:16
         color:control.down?"#263e526f":control.hovered?"#15e2e2eb":"transparent"
-        border.width:control.visualFocus?2:0;border.color:app.primary
+        border.width:control.visualFocus && backend.keyboardFocus?2:0;border.color:app.primary
     }
     component Tile: AbstractButton {
         id:tile
@@ -384,8 +389,8 @@ ApplicationWindow {
                             y:app.expanded?0:2
                             width:app.expanded?parent.width-24:56;height:app.expanded?56:32;radius:height/2
                             color:dest.chosen?app.secondaryContainer:"transparent"
-                            border.width:dest.visualFocus?2:0;border.color:app.primary
-                            Rectangle {anchors.fill:parent;radius:parent.radius;color:app.ink;opacity:dest.down||dest.visualFocus?.1:dest.hovered?.08:0}
+                            border.width:dest.visualFocus && backend.keyboardFocus?2:0;border.color:app.primary
+                            Rectangle {anchors.fill:parent;radius:parent.radius;color:app.ink;opacity:dest.down||(dest.visualFocus && backend.keyboardFocus)?.1:dest.hovered?.08:0}
                         }
                         ChannelIcon {symbol:app.glyphs[dest.index];x:app.expanded?28:(parent.width-width)/2;y:app.expanded?16:6;height:24;tint:dest.chosen?app.inkSecondary:app.subtle}
                         Txt {
@@ -545,89 +550,207 @@ ApplicationWindow {
     Component {
         id:torPage
         ColumnLayout {
-            spacing:8
+            id:torView
+            spacing:12
+            readonly property var rows:app.cfg.bridges
+            readonly property var enabledRows:rows.filter(b=>b.active)
+            readonly property var measured:enabledRows.filter(b=>b.passed && b.latency!=null)
+            readonly property int best:measured.length?Math.min(...measured.map(b=>b.latency)):0
+            readonly property var ping:app.net.pingInfo
+            readonly property bool running:!!app.net.batch
+            property bool options:false
+            function matches(b){
+                return !bridgeFilter.visible || (b.title+" "+b.state+" "+b.detail).toLowerCase().includes(bridgeFilter.text.trim().toLowerCase())
+            }
             Card {
-                Toggle {text:"Использовать Tor";hint:app.net.tor;checked:app.cfg.tor;onClicked:backend.option("tor",checked)}
+                color:"#202735"
+                Toggle {
+                    objectName:"torSwitch"
+                    text:"Использовать Tor"
+                    hint:app.net.tor+(app.net.torMs?"  ·  "+app.net.torMs:"")
+                    checked:app.cfg.tor
+                    onClicked:backend.option("tor",checked)
+                }
                 Line {}
-                Tile {text:"Способ подключения";symbol:"\ue9f4";detail:app.cfg.transport;onClicked:modes.open()}
+                Tile {text:"Способ подключения";symbol:"\ue9f4";trailing:app.cfg.transport;onClicked:modes.open()}
                 Tile {text:"Страны выхода";symbol:"\ue894";detail:app.cfg.countries;onClicked:countryDialog.open()}
+            }
+            Card {
                 RowLayout {
-                    ColumnLayout {
-                        spacing:0
-                        Heading {text:"Мостов в наборе"}
-                        Note {text:"От 1 до 4 при автоматическом выборе или работе по списку"}
+                    Heading {text:"Мосты";font.pixelSize:22}
+                    ActionButton {
+                        objectName:"addBridges";symbol:"\ue145";kind:"filled";text:"Добавить мосты"
+                        onClicked:addBridges.open()
                     }
-                    ActionButton {text:"−";hint:"Уменьшить число мостов в наборе";enabled:app.cfg.pool_size>1;onClicked:backend.pool(app.cfg.pool_size-1)}
-                    Txt {text:String(app.cfg.pool_size);font.pixelSize:16}
-                    ActionButton {text:"+";hint:"Увеличить число мостов в наборе";enabled:app.cfg.pool_size<4;onClicked:backend.pool(app.cfg.pool_size+1)}
                 }
-                Toggle {text:"Проверять мосты в фоне";hint:"При сбоях Dare меняет частоту проверок";checked:app.cfg.background;onClicked:backend.option("background",checked)}
-            }
-            Card {
-                Heading {text:"Запрос мостов"}
-                Note {text:"Выберите страну для запроса в Tor Project. На страну выхода это не влияет."}
-                GridLayout {
-                    columns:3;columnSpacing:12
-                    Note {text:"Код страны"}
-                    Note {text:"Порт SOCKS5"}
-                    Note {text:"Транспорт"}
-                    Field {id:requestCountry;placeholderText:"Код страны";text:app.cfg.country;maximumLength:2}
-                    Field {id:upstream;Accessible.name:"Порт SOCKS5";placeholderText:"Необязательно";text:app.cfg.upstream;maximumLength:5}
-                    Choice {id:sourceType;implicitHeight:56;Accessible.name:"Транспорт";Layout.fillWidth:true;displayText:currentIndex===0?"Авто":currentText;model:["auto","webtunnel","obfs4"];currentIndex:model.indexOf(app.cfg.requestTransport)}
+                Note {
+                    visible:!torView.rows.length
+                    text:"Если Tor не подключается, запросите мосты у Tor Project или добавьте свои."
+                }
+                Note {
+                    visible:app.net.fetching || !!app.net.source
+                    text:app.net.fetching?"Запрашиваем мосты у Tor Project…":app.net.source
+                    color:app.primary
                 }
                 RowLayout {
-                    ActionButton {text:"Сохранить параметры";kind:"text";onClicked:backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text)}
-                    ActionButton {text:app.net.fetching?"Запрашиваем…":"Получить мосты";kind:"filled";enabled:!app.net.fetching;onClicked:{
-                        if(backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text))backend.fetchBridges()
-                    }}
+                    Layout.fillWidth:true
+                    visible:torView.rows.length>0
+                    ColumnLayout {
+                        spacing:2
+                        Heading {text:"Включено "+torView.enabledRows.length+" из "+torView.rows.length;font.pixelSize:16}
+                        Note {text:torView.measured.length?"Лучшее время HTTPS · "+torView.best+" мс":"Нет успешных замеров"}
+                    }
+                    ActionButton {
+                        objectName:"checkBridges";symbol:torView.running?"\ue5cd":"\ue640"
+                        text:torView.running?"Отменить":"Пинг всех"
+                        enabled:torView.running?!torView.ping.stopping:!!torView.enabledRows.length
+                        onClicked:backend.ping()
+                    }
                 }
-                Note {text:"Для запроса без внешнего прокси оставьте порт пустым."}
-                Note {visible:!!app.net.source;text:app.net.source}
-            }
-            Card {
-                Heading {text:"Сохранённые мосты · "+app.cfg.bridges.length}
-                Note {visible:!app.cfg.bridges.length;text:"Запросите мосты выше или добавьте их из текста, файла или QR-кода."}
+                ColumnLayout {
+                    visible:!!torView.ping.status && !!torView.rows.length
+                    Layout.fillWidth:true;spacing:6
+                    Note {objectName:"bridgeStatus";text:torView.ping.status;color:app.primary}
+                    ProgressBar {
+                        id:batchProgress;objectName:"bridgeProgress"
+                        visible:torView.running
+                        Layout.fillWidth:true;Accessible.name:"Проверено мостов"
+                        to:Math.max(1,torView.ping.total);value:torView.ping.done
+                        background:Rectangle {implicitHeight:6;radius:3;color:app.secondaryContainer}
+                        contentItem:Item {
+                            implicitHeight:6
+                            Rectangle {width:parent.width*batchProgress.visualPosition;height:6;radius:3;color:app.primary}
+                            Rectangle {anchors.right:parent.right;y:1;width:4;height:4;radius:2;color:app.primary}
+                        }
+                    }
+                }
                 RowLayout {
-                    ActionButton {text:app.net.batch||"Пинг всех мостов";enabled:!!app.cfg.bridges.length;symbol:"\ue640";onClicked:backend.ping()}
-                    ActionButton {text:app.cfg.bridges.length?"Изменить список":"Добавить мосты";kind:"text";onClicked:editBridges.open()}
+                    visible:torView.rows.length>0
+                    Field {id:bridgeFilter;visible:torView.rows.length>1;placeholderText:"Найти мост";implicitHeight:48}
+                    ActionButton {text:"Изменить список";kind:"text";onClicked:editBridges.open()}
                 }
-                Field {id:bridgeFilter;visible:app.cfg.bridges.length>1;placeholderText:"Найти по номеру, источнику или состоянию"}
+                Note {visible:bridgeFilter.visible && !torView.rows.some(b=>torView.matches(b));text:"Мосты не найдены"}
                 Repeater {
-                    model:app.cfg.bridges
+                    model:torView.rows
                     delegate:ColumnLayout {
                         id:bridgeRow
-                        visible:!bridgeFilter.visible || (modelData.title+" "+modelData.state+" "+modelData.detail).toLowerCase().includes(bridgeFilter.text.toLowerCase())
                         required property var modelData
                         required property int index
-                        RowLayout {
+                        readonly property bool testing:torView.ping.key===modelData.identity
+                        readonly property string title:modelData.transport+"  ·  № "+(index+1)
+                        visible:torView.matches(modelData)
+                        Layout.fillWidth:true;spacing:4
+                        Line {}
                         Toggle {
-                            text:bridgeRow.modelData.title;checked:bridgeRow.modelData.active;hint:bridgeRow.modelData.state
+                            objectName:"bridgeSwitch"+bridgeRow.index
+                            text:bridgeRow.title
+                            checked:bridgeRow.modelData.active
+                            hint:bridgeRow.modelData.origin
                             onClicked:backend.bridge(bridgeRow.modelData.identity,checked)
                         }
-                        ActionButton {
-                            symbol:"\ue640";hint:"Проверить мост "+(bridgeRow.index+1);kind:"text"
-                            enabled:!app.net.batch
-                            onClicked:{
-                                if(bridgeRow.modelData.active)backend.pingBridge(bridgeRow.modelData.identity,false)
-                                else {checkOff.key=bridgeRow.modelData.identity;checkOff.open()}
+                        RowLayout {
+                            spacing:8;Layout.fillWidth:true
+                            Rectangle {
+                                Layout.fillWidth:true;implicitHeight:48;radius:14
+                                color:bridgeRow.testing?app.secondaryContainer:app.surface
+                                RowLayout {
+                                    anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+                                    Sym {
+                                        text:bridgeRow.testing?"\ue425":bridgeRow.modelData.passed?"\ue5ca":bridgeRow.modelData.measured?"\ue002":"\ue640"
+                                        color:latency.color
+                                    }
+                                    Txt {
+                                        id:latency;objectName:"bridgeLatency"+bridgeRow.index
+                                        Layout.fillWidth:true;font.weight:500
+                                        text:bridgeRow.testing?(torView.ping.stopping?"Отмена…":"Проверяем HTTPS…"):bridgeRow.modelData.state
+                                        color:bridgeRow.testing?app.inkSecondary:bridgeRow.modelData.passed?app.mint:bridgeRow.modelData.measured?app.warning:app.subtle
+                                    }
+                                }
                             }
-                        }
-                        ActionButton {
-                            text:"Удалить";kind:"text"
-                            onClicked:{
-                                bridgeInput.value=backend.withoutBridge(bridgeRow.modelData.identity)
-                                removeBridges.amount=1
-                                removeBridges.open()
+                            ActionButton {
+                                objectName:"pingBridge"+bridgeRow.index
+                                text:bridgeRow.testing?"Отмена":"Пинг"
+                                hint:bridgeRow.title
+                                enabled:bridgeRow.testing?!torView.ping.stopping:!torView.running
+                                onClicked:{
+                                    if(bridgeRow.testing)backend.ping()
+                                    else if(bridgeRow.modelData.active)backend.pingBridge(bridgeRow.modelData.identity,false)
+                                    else {checkOff.key=bridgeRow.modelData.identity;checkOff.open()}
+                                }
                             }
-                        }
+                            ActionButton {
+                                kind:"text";symbol:"\ue872";hint:"Удалить мост "+(bridgeRow.index+1)
+                                enabled:!bridgeRow.testing
+                                onClicked:{
+                                    bridgeInput.value=backend.withoutBridge(bridgeRow.modelData.identity)
+                                    removeBridges.amount=1
+                                    removeBridges.open()
+                                }
+                            }
                         }
                         Note {visible:!!text;text:bridgeRow.modelData.detail}
                     }
                 }
             }
+            Card {
+                Tile {
+                    objectName:"bridgeOptions";text:"Настройки мостов";symbol:"\ue8b8"
+                    detail:"В наборе до "+app.cfg.pool_size+" · Фоновая проверка "+(app.cfg.background?"включена":"выключена")
+                    endSymbol:torView.options?"\ue5ce":"\ue5cf"
+                    onClicked:torView.options=!torView.options
+                }
+                RowLayout {
+                    visible:torView.options
+                    Heading {text:"Мостов в наборе";font.pixelSize:16}
+                    Repeater {
+                        model:4
+                        delegate:ActionButton {
+                            required property int index
+                            selectable:true;selected:app.cfg.pool_size===index+1
+                            implicitWidth:48
+                            text:String(index+1);hint:"Мостов в наборе"
+                            onClicked:if(!selected)backend.pool(index+1)
+                        }
+                    }
+                }
+                Toggle {visible:torView.options;text:"Проверять мосты в фоне";hint:"При сбоях Dare меняет частоту проверок";checked:app.cfg.background;onClicked:backend.option("background",checked)}
+            }
             RowLayout {
                 ActionButton {text:"Сбросить настройки Tor";kind:"text";symbol:"\uf053";onClicked:resetDialog.open()}
                 ActionButton {text:"Отменить";kind:"text";enabled:app.cfg.undo;onClicked:backend.undo()}
+            }
+        }
+    }
+    Sheet {
+        id:addBridges
+        ColumnLayout {
+            anchors.fill:parent;spacing:10
+            RowLayout {
+                Heading {text:"Добавить мосты";font.pixelSize:22}
+                ActionButton {symbol:"\ue5cd";kind:"text";hint:"Закрыть";onClicked:addBridges.close()}
+            }
+            Tile {
+                objectName:"manualBridges";text:"Добавить свои";detail:"Текст, файл, QR-код или камера";symbol:"\ue2c7"
+                onClicked:{addBridges.close();editBridges.adding=true;editBridges.open()}
+            }
+            Line {}
+            Heading {text:"Запросить у Tor Project"}
+            Note {text:"Страна запроса не меняет страну выхода. Если внешний прокси не нужен, оставьте порт пустым."}
+            GridLayout {
+                columns:3;columnSpacing:12
+                Note {text:"Код страны"}
+                Note {text:"Порт SOCKS5"}
+                Note {text:"Транспорт"}
+                Field {id:requestCountry;placeholderText:"Код страны";text:app.cfg.country;maximumLength:2}
+                Field {id:upstream;Accessible.name:"Порт SOCKS5";placeholderText:"Необязательно";text:app.cfg.upstream;maximumLength:5}
+                Choice {id:sourceType;implicitHeight:56;Accessible.name:"Транспорт";Layout.fillWidth:true;displayText:currentIndex===0?"Авто":currentText;model:["auto","webtunnel","obfs4"];currentIndex:model.indexOf(app.cfg.requestTransport)}
+            }
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Сохранить параметры";kind:"text";onClicked:if(backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text))addBridges.close()}
+                ActionButton {text:app.net.fetching?"Запрашиваем…":"Получить мосты";kind:"filled";enabled:!app.net.fetching;onClicked:{
+                    if(backend.bridgeSource(requestCountry.text,sourceType.currentText,upstream.text)){addBridges.close();backend.fetchBridges()}
+                }}
             }
         }
     }
@@ -871,6 +994,8 @@ ApplicationWindow {
                             required property string modelData
                             required property int index
                             enabled:!!domain.text
+                            selectable:true
+                            selected:backend.ruleIndex(domain.text,app.cfg.revision)===index
                             text:modelData
                             onClicked:backend.rule(domain.text,index)
                         }
@@ -909,7 +1034,7 @@ ApplicationWindow {
                             delegate:ActionButton {
                                 required property int index
                                 required property string modelData
-                                kind:ruleList.section===index?"filled":"tonal";text:modelData
+                                selectable:true;selected:ruleList.section===index;text:modelData
                                 onClicked:{ruleList.number=0;ruleList.section=index}
                             }
                         }
@@ -1465,7 +1590,7 @@ ApplicationWindow {
         onOpened:Qt.callLater(function(){
             if(!sheet.opened || !sheet.activeFocus || app.activeFocusItem?.activeFocusOnTab)return
             const first=sheet.contentItem.nextItemInFocusChain(true)
-            if(first && first.activeFocusOnTab)first.forceActiveFocus(Qt.TabFocusReason)
+            if(first && first.activeFocusOnTab)first.forceActiveFocus(backend.keyboardFocus?Qt.TabFocusReason:Qt.OtherFocusReason)
         })
         closePolicy:Popup.CloseOnEscape|Popup.CloseOnPressOutside
         background:Rectangle {radius:28;color:app.high}
@@ -1476,11 +1601,30 @@ ApplicationWindow {
         Keys.onTabPressed:nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         Keys.onBacktabPressed:nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
     }
+    component PersistentBar: ScrollBar {
+        id:barHandle
+        policy:ScrollBar.AsNeeded
+        interactive:true
+        hoverEnabled:true
+        padding:2
+        minimumSize:Math.min(1,28/Math.max(1,vertical?height:width))
+        contentItem:Rectangle {
+            implicitWidth:8;implicitHeight:8;radius:4
+            color:barHandle.pressed?app.primary:barHandle.hovered?app.subtle:"#8e909b"
+        }
+        background:Rectangle {color:app.surface;radius:6;opacity:0.55}
+    }
     component NamedScroll: ScrollView {
         id:view
         required property string scrollLabel
-        ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка по вертикали · "+view.scrollLabel}
-        ScrollBar.horizontal:ScrollBar {Accessible.name:"Прокрутка по горизонтали · "+view.scrollLabel}
+        ScrollBar.vertical:PersistentBar {
+            parent:view; x:view.width-width;y:0;height:view.height;z:3
+            Accessible.name:"Прокрутка по вертикали · "+view.scrollLabel
+        }
+        ScrollBar.horizontal:PersistentBar {
+            parent:view; x:0;y:view.height-height;width:view.width;z:3
+            Accessible.name:"Прокрутка по горизонтали · "+view.scrollLabel
+        }
     }
     component Editor: NamedScroll {
         id:parentEditor
@@ -1705,7 +1849,7 @@ ApplicationWindow {
                 }
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(336,app.height-292);clip:true
                 model:picker.visible?backend.countryList(query.text,picker.draft):[]
-                ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка списка стран"}
+                ScrollBar.vertical:PersistentBar {Accessible.name:"Прокрутка списка стран"}
                 Note {anchors.centerIn:parent;visible:!countryRows.count;text:"Совпадений нет"}
                 delegate:Tile {
                     required property var modelData
@@ -1782,16 +1926,18 @@ ApplicationWindow {
     }
     Sheet {
         id:editBridges
-        onClosed:if(app.net.task==="qr")backend.cancelTask()
-        onOpened:bridgeInput.value=backend.bridgeText()
+        property bool adding:false
+        property string previous:""
+        onClosed:{adding=false;previous="";if(app.net.task==="qr")backend.cancelTask()}
+        onOpened:{previous=backend.bridgeText();bridgeInput.value=adding?"":previous}
         ColumnLayout {
             anchors.fill:parent;spacing:12
             RowLayout {
-                Heading {text:"Список мостов";font.pixelSize:22}
+                Heading {text:editBridges.adding?"Новые мосты":"Список мостов";font.pixelSize:22}
                 ActionButton {text:"Из файла";onClicked:{textFile.forBridges=true;textFile.open()}}
                 ActionButton {text:"Вставить";kind:"text";onClicked:{textFile.forBridges=true;textFile.loadText("")}}
             }
-            Note {text:"По одному мосту на строку. При сохранении список будет заменён."}
+            Note {text:editBridges.adding?"По одному мосту на строку. Сохранённые мосты останутся.":"По одному мосту на строку. При сохранении список будет заменён."}
             RowLayout {
                 ActionButton {text:"QR из файла";enabled:!app.net.task;onClicked:qrFile.open()}
                 ActionButton {text:app.net.task==="qr"?"Остановить":"Камера";enabled:!app.net.task || app.net.task==="qr";onClicked:app.net.task?backend.cancelTask():backend.scan("")}
@@ -1803,8 +1949,13 @@ ApplicationWindow {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:editBridges.close()}
                 ActionButton {
-                    text:"Сохранить";kind:"filled"
+                    objectName:"saveBridges";text:editBridges.adding?"Добавить":"Сохранить";kind:"filled"
+                    enabled:!editBridges.adding || !!bridgeInput.value.trim()
                     onClicked:{
+                        if(editBridges.adding){
+                            if(backend.saveBridges([editBridges.previous,bridgeInput.value].filter(Boolean).join("\n")))editBridges.close()
+                            return
+                        }
                         const n=backend.removedBridges(bridgeInput.value)
                         if(n>0){removeBridges.amount=n;removeBridges.open()}
                         else if(n===0 && backend.saveBridges(bridgeInput.value))editBridges.close()
@@ -1870,7 +2021,7 @@ ApplicationWindow {
                     delegate:ActionButton {
                         required property string modelData
                         required property int index
-                        kind:editRoute.targetIndex===index?"filled":"tonal"
+                        selectable:true;selected:editRoute.targetIndex===index
                         text:modelData;onClicked:editRoute.targetIndex=index
                     }
                 }

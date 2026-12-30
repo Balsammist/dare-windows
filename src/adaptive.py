@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
 import threading
@@ -39,9 +41,16 @@ def classify(rc,headers):
     return 'ok' if 200<=code<400 else 'unknown'
 
 
+def curl(argv, **kwargs):
+    if os.name == 'nt':
+        kwargs['creationflags'] = subprocess.CREATE_NO_WINDOW
+        argv = [str(Path(os.environ['SystemRoot'])/'System32/curl.exe'), *argv[1:]]
+    return subprocess.run(argv, **kwargs)
+
+
 def probe(domain,port):
     # Fixed anonymous HEAD only. Remote DNS, verified TLS, no redirects or curlrc.
-    check = subprocess.run(['curl','-q','-sI','--noproxy','','--max-time','6','--proxy',
+    check = curl(['curl','-q','-sI','--noproxy','','--max-time','6','--proxy',
         f'socks5h://127.0.0.1:{port}','https://'+domain+'/'],capture_output=True)
     return classify(check.returncode,check.stdout)
 

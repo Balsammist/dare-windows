@@ -30,7 +30,7 @@ SERVICES = {
     'Telegram': ('https://t.me/telegram', {'200','301','302'}),
 }
 DC = ('149.154.167.51','149.154.167.91')
-from adaptive import monitor
+from adaptive import monitor, curl
 from tunnel_client import command
 from traffic import telemetry
 from bridges import bootstrap_error, watch, select_pool, live_pool
@@ -38,13 +38,6 @@ from tor_rescue import Recovery, snapshot
 import torlog
 network = threading.Event()
 stop, wake = threading.Event(), threading.Event()
-
-
-def curl(*args,**kwargs):
-    if os.name=='nt':
-        kwargs['creationflags']=sp.CREATE_NO_WINDOW
-        args=([str(Path(os.environ['SystemRoot'])/'System32/curl.exe'),*args[0][1:]],)
-    return sp.run(*args,**kwargs)
 
 
 def tcp(port, kind):

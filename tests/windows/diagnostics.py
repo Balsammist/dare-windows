@@ -1,10 +1,13 @@
 """D01. Verify the report contract without contacting any service."""
 import threading
+from contextlib import nullcontext
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import quick_app as q
 import actions
+import probe
 
 
 def check(service, udp=True):
@@ -34,17 +37,33 @@ with patch.object(actions, "stun") as stun, patch.object(actions, "discord", ret
     assert "STUN" not in check("Discord", False)[0]
     stun.assert_not_called()
 
-with patch.object(actions, "curl") as curl, patch.object(actions, "curl_check", return_value="HTTP 200"):
+with patch.object(actions, "curl") as curl, patch.object(actions, "curl_check", return_value="HTTP 200"), \
+        patch.object(actions, "websocket", return_value=nullcontext((101, None))) as socket:
     def response(args, **kwargs):
         assert "socks5h://127.0.0.1:12345" in args
-        if args[-1].endswith("realtime"):
-            return SimpleNamespace(returncode=0, stdout=b"101")
         return SimpleNamespace(returncode=0, stdout=b"private response\n401")
 
     curl.side_effect = response
     statuses, text = check("OpenAI")
+    socket.assert_called_once_with(("127.0.0.1", 12345), "api.openai.com", "/v1/realtime")
     assert statuses == {"OpenAI API": "limited", "OpenAI WebSocket": "limited", "ChatGPT HTTPS": "ok"}
     assert "private" not in text and "401" in text
+
+# RFC 6455, section 1.3. Check the upgrade, leave any subsequent frames
+# for the application and reject a truncated or mismatched response.
+key = "dGhlIHNhbXBsZSBub25jZQ=="
+headers = (b"HTTP/1.1 101 Switching Protocols\r\nConnection: keep-alive, Upgrade\r\n"
+           b"Upgrade: WebSocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+reply = BytesIO(headers + b"frame")
+assert probe.upgrade_status(reply, key) == 101 and reply.read() == b"frame"
+assert probe.upgrade_status(BytesIO(b"HTTP/1.1 401 Unauthorized\r\n"), key) == 401
+for invalid in (headers[:-2], headers.replace(b"Upgrade:", b"Other:"),
+                headers.replace(b"s3pP", b"abcd"), headers.replace(b"Upgrade\r", b"keep-alive\r")):
+    try:
+        probe.upgrade_status(BytesIO(invalid), key)
+        raise AssertionError("invalid upgrade accepted")
+    except ValueError:
+        pass
 
 with patch.object(actions, "youtube_video", side_effect=TimeoutError("private path")), \
         patch.object(actions, "curl_check", return_value="HTTP 204"):

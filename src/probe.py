@@ -4,7 +4,7 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import ipaddress
 import json
@@ -71,40 +71,66 @@ def telegram(proxy, host, timeout=10):
     return f'ResPQ from {host}:443'
 
 
-def discord(proxy):
-    host = 'gateway.discord.gg'
+def upgrade_status(reply, key):
+    status = reply.readline(8192).split()
+    if (len(status) < 2 or status[0] != b'HTTP/1.1' or len(status[1]) != 3
+            or not status[1].isdigit()):
+        raise ValueError('unexpected upgrade response')
+    code = int(status[1])
+    if code != 101:
+        return code
+    headers = {}
+    remaining = 65536
+    while True:
+        line = reply.readline(min(8192, remaining))
+        remaining -= len(line)
+        if not line.endswith(b'\r\n') or not remaining:
+            raise ValueError('incomplete upgrade headers')
+        if line == b'\r\n':
+            break
+        name, value = line.split(b':', 1)
+        headers.setdefault(name.lower(), []).append(value.strip())
+    digest = hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()
+    connection = b','.join(headers.get(b'connection', [])).lower().split(b',')
+    if (headers.get(b'sec-websocket-accept') != [base64.b64encode(digest)]
+            or b'upgrade' not in (item.strip() for item in connection)
+            or [v.lower() for v in headers.get(b'upgrade', [])] != [b'websocket']):
+        raise ValueError('bad WebSocket handshake response')
+    return code
+
+
+@contextmanager
+def websocket(proxy, host, path):
     with socket.create_connection(proxy or (host, 443), timeout=12) as sock:
         if proxy:
             socks_command(sock, 1, host, 443)
         context = ssl.create_default_context()
         with context.wrap_socket(sock, server_hostname=host) as tls:
             key = base64.b64encode(os.urandom(16)).decode()
-            upgrade = (f'GET /?v=10&encoding=json HTTP/1.1\r\nHost: {host}\r\n'
+            upgrade = (f'GET {path} HTTP/1.1\r\nHost: {host}\r\n'
                        'Connection: Upgrade\r\nUpgrade: websocket\r\n'
                        f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n')
             tls.sendall(upgrade.encode())
             with tls.makefile('rb') as reply:
-                status = reply.readline(8192).split()
-                if len(status) < 2 or status[1] != b'101':
-                    raise ValueError(f'WebSocket upgrade status {status[1:2]}')
-                headers = {}
-                for line in iter(lambda: reply.readline(8192), b'\r\n'):
-                    if not line:
-                        raise EOFError('missing WebSocket headers')
-                    name, value = line.split(b':', 1)
-                    headers[name.lower()] = value.strip()
-                digest = hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()
-                if headers.get(b'sec-websocket-accept') != base64.b64encode(digest):
-                    raise ValueError('bad WebSocket handshake response')
-                kind, size = reply.read(2)
-                if kind != 0x81 or size > 126:
-                    raise ValueError('unexpected Gateway WebSocket frame')
-                if size == 126:
-                    size, = struct.unpack('!H', reply.read(2))
-                data = json.loads(reply.read(size))
-                if data.get('op') != 10:
-                    raise ValueError('expected Discord Gateway Hello')
-                return f'Gateway Hello, heartbeat {data["d"]["heartbeat_interval"]} ms'
+                yield upgrade_status(reply, key), reply
+
+
+def discord(proxy):
+    with websocket(proxy, 'gateway.discord.gg', '/?v=10&encoding=json') as (status, reply):
+        if status != 101:
+            raise ValueError(f'HTTP {status}')
+        kind, size = reply.read(2)
+        if kind != 0x81 or size > 126:
+            raise ValueError('unexpected Gateway WebSocket frame')
+        if size == 126:
+            size, = struct.unpack('!H', reply.read(2))
+        data = json.loads(reply.read(size))
+        if data.get('op') != 10:
+            raise ValueError('expected Discord Gateway Hello')
+        interval = data['d']['heartbeat_interval']
+        if type(interval) is not int or interval <= 0:
+            raise ValueError('bad heartbeat interval')
+        return f'Gateway Hello, heartbeat {interval} ms'
 
 
 def stun(proxy, host='stun.l.google.com', port=19302, count=8, *, metrics=False, timeout=2):

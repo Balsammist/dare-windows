@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from model import STATE, ROOT, ports, tor_proxy_port, load, save, wg, validate, settings_lock, SLOTS
-from probe import discord, telegram, curl_check, stun
+from probe import discord, telegram, curl_check, stun, websocket
 from worker import curl, inspect_warp, DC
 
 
@@ -332,17 +332,10 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
             return 'limited', f'HTTP {int(code)} · региональный отказ'
         return anonymous(int(code))
     def socket_status():
-        import base64
-        key = base64.b64encode(os.urandom(16)).decode("ascii")
-        result = curl(["curl","-q","-s","--http1.1","--max-time","10","--max-filesize","65536",
-                       "--proxy",f"socks5h://127.0.0.1:{port}","--noproxy","",
-                       "-H","Connection: Upgrade","-H","Upgrade: websocket",
-                       "-H","Sec-WebSocket-Version: 13","-H","Sec-WebSocket-Key: "+key,
-                       "-o",os.devnull,"-w","%{http_code}","https://api.openai.com/v1/realtime"],
-                      capture_output=True)
-        if result.stdout.isdigit() and int(result.stdout):
-            return anonymous(int(result.stdout))
-        raise Problem(f'curl · код {result.returncode}')
+        # End the anonymous check after headers. An upgraded connection
+        # may stay open indefinitely waiting for a client message.
+        with websocket(proxy, 'api.openai.com', '/v1/realtime') as (status, _):
+            return anonymous(status)
 
     def dc(i):
         telegram(proxy, DC[i])

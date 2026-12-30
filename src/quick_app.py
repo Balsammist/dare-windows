@@ -1351,6 +1351,17 @@ class Backend(QObject):
         self.notice.emit("История очищена")
 
     @Slot()
+    def clearAvailability(self):
+        try:
+            worker.clear_history()
+        except OSError:
+            self.notice.emit("Не удалось очистить историю проверок. Повторите попытку.")
+            return
+        self.timelineTime = 0
+        self.poll()
+        self.notice.emit("История проверок и смены маршрутов очищена")
+
+    @Slot()
     def check(self):
         if self.runner and self.checkRequest is None:
             self.checkRequest = (worker.snapshot("status.json").get("checked"), time.monotonic())
@@ -1519,6 +1530,7 @@ class Backend(QObject):
             self.timelineTime = time.monotonic()+15
             rows = load("history.json", [])
             history_time = int(time.time())
+            self.timelineEnd = history_time
             self.events = route_changes(rows, history_time)
             self.timeline = []
             for key,label in zip(("Proxy","Tor.tcp","Primary.tcp","Primary.udp","Backup.tcp","Backup.udp"),
@@ -1533,7 +1545,8 @@ class Backend(QObject):
             probe=dict(self.probeStatus), cancelling=bool(self.task and self.taskCancel.is_set()),
             alerts=", ".join(name(v) for v in s.get("degraded",[])),
             probeMessage=worker.snapshot("exceptions.json").get("message","") if self.runner else "",
-            counters=counters, timeline=self.timeline, task=self.task, taskReport=self.taskReport, frame=self.frame,
+            counters=counters, timeline=self.timeline, timelineEnd=self.timelineEnd,
+            task=self.task, taskReport=self.taskReport, frame=self.frame,
             heading=labels.get(phase, "Подключение"),
             phase=phase,
             detail=detail,

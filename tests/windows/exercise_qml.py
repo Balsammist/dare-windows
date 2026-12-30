@@ -684,6 +684,18 @@ with patch.object(a.worker, "snapshot", side_effect=lambda path:samples.get(path
         assert b.network["services"][0]["cells"][2]["ok"] is False
         reveal_row("siteStatus")
         reveal_row("routeChanges")
+        reveal_row("historyBar0")
+        bar = visual_item("historyBar0")
+        click_item("historyBar0")
+        assert 46 <= bar.property("cell") <= 49 and bar.hasActiveFocus()
+        QTest.keyClick(w, Qt.Key_Home)
+        assert bar.property("cell") == 0
+        QTest.keyClick(w, Qt.Key_Right)
+        assert bar.property("cell") == 1
+        QTest.keyClick(w, Qt.Key_End)
+        assert bar.property("cell") == 95
+        assert "Нет данных" in visual_item("historyLabel0").property("text")
+        assert w.grabWindow().save(str(out/"time-cell.png"))
         w.resize(600,480)
         QTest.qWait(160)
         reveal_row("siteStatus")
@@ -694,6 +706,16 @@ with patch.object(a.worker, "snapshot", side_effect=lambda path:samples.get(path
         status.update(services={})
         b.poll()
         assert not b.network["services"]
+        reveal_row("clearAvailabilityButton")
+        click_item("clearAvailabilityButton")
+        assert evaluate("clearAvailability.visible")
+        QTest.keyClick(w, Qt.Key_Escape)
+        QTest.qWait(200)
+        assert a.load("history.json") == rows
+        click_item("clearAvailabilityButton")
+        click_item("confirmClearAvailability")
+        assert not b.network["events"] and not (a.STATE/"history.json").exists()
+        print("D03 timeline by mouse and keyboard, cancel and confirm clearing OK")
     finally:
         b.runner=None
         b.poll()

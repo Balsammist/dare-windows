@@ -160,3 +160,22 @@ with patch.object(time, "time", return_value=now):
     worker.history({"tests": {"Proxy": {"ok": True}}})
 assert len(q.load("history.json")) == 4096
 print("D03 history bounded to 4096 records")
+
+# Multiple samples can share a cell with a subsequent manual disconnect.
+point = [now-70, now-70, "on", {"Proxy": True}, {}]
+failure = [now-60, now-60, "on", {"Proxy": False}, {}]
+off = [now-30, now-30, "off", {}, {}]
+assert q.buckets([point, off], "Proxy", now)[0][-1] == 0
+assert q.buckets([point, failure, off], "Proxy", now)[0][-1] == 1
+old_generation = worker._history_generation
+with patch.object(worker, "clear_history", side_effect=PermissionError):
+    restarted.clearAvailability()
+    assert len(q.load("history.json")) == 4096
+restarted.clearAvailability()
+assert not restarted.network["events"]
+assert all(row["cells"] == [3] * 96 for row in restarted.network["timeline"])
+worker.history({"tests": {"Proxy": {"ok": False}}}, generation=old_generation)
+assert not (q.STATE / "history.json").exists()
+worker.history({"tests": {"Proxy": {"ok": True}}}, generation=worker._history_generation)
+assert len(q.load("history.json")) == 1
+print("D03 mixed intervals, clearing during measurement and fresh history OK")

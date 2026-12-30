@@ -50,6 +50,7 @@ ApplicationWindow {
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
+    readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
     readonly property var glyphs: ["\ue88a","torproject","cloudflare","\ueacd","\ueaa2","\ue8b8"]
     readonly property var cfg: backend.config
@@ -1083,12 +1084,21 @@ ApplicationWindow {
                 }
             }
             Card {
-                Heading {text:"Доступность за сутки"}
-                Note {text:"Одно деление — 15 минут"}
+                RowLayout {
+                    Heading {text:"Доступность за сутки"}
+                    Item {Layout.fillWidth:true}
+                    ActionButton {
+                        objectName:"clearAvailabilityButton"
+                        kind:"text";text:"Очистить"
+                        hint:"Очистить историю проверок и смены маршрутов"
+                        onClicked:clearAvailability.open()
+                    }
+                }
+                Note {text:"Одно деление — 15 минут. Выберите время мышью или стрелками на клавиатуре."}
                 Flow {
                     Layout.fillWidth:true;spacing:16
                     Repeater {
-                        model:["Доступно","Сбой","Выключено","Нет данных"]
+                        model:app.historyLabels
                         delegate:Row {
                             required property string modelData
                             required property int index
@@ -1101,13 +1111,64 @@ ApplicationWindow {
                 Repeater {
                     model:app.net.timeline.length
                     delegate:ColumnLayout {
+                        id:historyRow
                         required property int index
                         readonly property var modelData:app.net.timeline[index]
                         Layout.fillWidth:true
-                        Note {text:modelData.label+"   ·   "+modelData.coverage}
+                        Note {
+                            objectName:"historyLabel"+historyRow.index
+                            text:historyRow.modelData.label+"   ·   "+
+                                (bar.inspecting?bar.detail:historyRow.modelData.coverage)
+                        }
                         Canvas {
-                            property string cells:parent.modelData.cells.join("")
-                            Layout.fillWidth:true;implicitHeight:18
+                            id:bar
+                            objectName:"historyBar"+historyRow.index
+                            readonly property string cells:historyRow.modelData.cells.join("")
+                            property int selected:95
+                            readonly property bool inspecting:activeFocus || historyHover.hovered
+                            readonly property int cell:historyHover.hovered && !keyboard
+                                ?atX(historyHover.point.position.x):selected
+                            property bool keyboard:false
+                            readonly property int endTime:app.net.timelineEnd-(95-cell)*900
+                            readonly property string detail:Qt.formatDateTime(new Date((endTime-900)*1000),"dd.MM HH:mm")
+                                +"–"+Qt.formatDateTime(new Date(endTime*1000),"HH:mm")
+                                +"   ·   "+app.historyLabels[Number(cells[cell])]
+                            function atX(x) {return Math.max(0,Math.min(95,Math.floor(96*x/Math.max(1,width))))}
+                            function choose(position) {
+                                selected=Math.max(0,Math.min(95,position))
+                                keyboard=true
+                            }
+                            Layout.fillWidth:true;implicitHeight:22
+                            activeFocusOnTab:true
+                            Accessible.role:Accessible.Slider
+                            Accessible.name:historyRow.modelData.label
+                            Accessible.description:detail
+                            Accessible.onIncreaseAction:choose(cell+1)
+                            Accessible.onDecreaseAction:choose(cell-1)
+                            Keys.onLeftPressed:choose(cell-1)
+                            Keys.onRightPressed:choose(cell+1)
+                            Keys.onPressed:event=>{
+                                if(event.key===Qt.Key_Home || event.key===Qt.Key_End) {
+                                    choose(event.key===Qt.Key_Home?0:95)
+                                    event.accepted=true
+                                }
+                            }
+                            HoverHandler {
+                                id:historyHover
+                                onPointChanged:bar.keyboard=false
+                            }
+                            TapHandler {
+                                onTapped:point=>{
+                                    bar.selected=bar.atX(point.position.x)
+                                    bar.forceActiveFocus(Qt.MouseFocusReason)
+                                }
+                            }
+                            Rectangle {
+                                visible:bar.inspecting
+                                x:bar.cell*bar.width/96-1
+                                y:-2;width:bar.width/96+2;height:bar.height+4
+                                color:"transparent";border.color:app.ink;border.width:2;radius:2
+                            }
                             onCellsChanged:requestPaint()
                             onPaint:{
                                 const ctx=getContext("2d")
@@ -1348,7 +1409,7 @@ ApplicationWindow {
                 Heading {text:"Приватность"}
                 Toggle {id:privacy;objectName:"historyToggle";text:"История подключений";checked:app.cfg.history;hint:"До 60 записей за 30 минут";onClicked:backend.option("history",checked)}
                 Toggle {text:"Проверки доменов";hint:"Разрешить HTTPS-запросы через доступные каналы";checked:app.cfg.probes;onClicked:backend.option("probes",checked)}
-                ActionButton {text:"Очистить историю";kind:"text";onClicked:backend.clearTraffic()}
+                ActionButton {text:"Очистить историю подключений";kind:"text";onClicked:backend.clearTraffic()}
             }
             Card {
                 Tile {objectName:"restoreTile";text:"Вернуть рабочие настройки";symbol:"\uf053"
@@ -1728,6 +1789,22 @@ ApplicationWindow {
                 ActionButton {text:editHost.readOnly?"Сбросить":"Удалить";kind:"text";onClicked:editRoute.submit("delete")}
                 Item {Layout.fillWidth:true}
                 ActionButton {text:editRoute.group && !editHost.readOnly?"Сохранить как своё":"Сохранить";kind:"filled";onClicked:editRoute.submit("save")}
+            }
+        }
+    }
+    Sheet {
+        id:clearAvailability
+        ColumnLayout {
+            anchors.fill:parent
+            Heading {text:"Очистить историю проверок?";font.pixelSize:22}
+            Note {text:"Удалятся данные о доступности каналов и смене маршрутов за сутки. История подключений и журнал Tor сохранятся. Отменить удаление нельзя."}
+            RowLayout {
+                Item {Layout.fillWidth:true}
+                ActionButton {text:"Отмена";kind:"text";onClicked:clearAvailability.close()}
+                ActionButton {
+                    objectName:"confirmClearAvailability";text:"Очистить"
+                    onClicked:{clearAvailability.close();backend.clearAvailability()}
+                }
             }
         }
     }

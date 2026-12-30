@@ -428,7 +428,25 @@ def routes(data, results, previous, streaks):
     return selected
 
 
-def history(status, manual=False, only=None):
+_history_lock = threading.Lock()
+_history_generation = 0
+
+
+def clear_history():
+    global _history_generation
+    with _history_lock:
+        (STATE/'history.json').unlink(missing_ok=True)
+        _history_generation += 1
+
+
+def history(status, manual=False, only=None, generation=None):
+    with _history_lock:
+        if generation is not None and generation != _history_generation:
+            return  # This measurement started before the user cleared the history.
+        _append_history(status, manual, only)
+
+
+def _append_history(status, manual, only):
     now = int(time.time())
     rows = load('history.json', [])
     values = {k:v['ok'] for k,v in status.get('tests',{}).items()}
@@ -596,6 +614,7 @@ def session(cfg):
                         os.name=='nt' and cfg['mode'] in ('manual','webtunnel') and not recovery.selected):
                     recovery.reset(time.monotonic())
                     tor=launch()
+            history_generation = _history_generation
             pending = {}
             request = STATE/'check-profile'
             slot = None
@@ -676,7 +695,7 @@ def session(cfg):
                           routes=old, degraded=[p for p in SLOTS if streaks.get((p,'degraded'))], checked=int(time.time()), port=cfg['port'], tor_port=tor_proxy_port(cfg),
                           missing=cfg['warp'] and not cfg['profiles'])
             save(STATE/'status.json',status)
-            history(status,only=slot)
+            history(status,only=slot,generation=history_generation)
             if os.name == 'nt' and cfg['tor']:
                 from bridges import observe_interval
                 tick, wall = time.monotonic(), time.time()

@@ -9,6 +9,7 @@ import os
 import shutil
 import zipfile
 
+ZIP_LEVEL = 7
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 parser.add_argument("base", type=Path, help="unpacked 0.5.0 folder containing Dare.exe")
@@ -150,12 +151,12 @@ if "runtime/win_tun.py" in destinations:
     page.write_bytes(data.replace(marker, f'versionLabel:"{label}"'.encode("ascii")))
     print(label)
 with (out / "manifest.sha256").open("w", encoding="utf-8", newline="\n") as manifest:
-    with zipfile.ZipFile(out / "Dare.zip", "x", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
+    with zipfile.ZipFile(out / "Dare.zip", "x", zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL) as z:
         for path in sorted(files):
             key = path.relative_to(app).as_posix()
             manifest.write(f"{digest(path)}  {key}\n")
             info = zipfile.ZipInfo("Dare/" + key)
-            z.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=3)
+            z.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL)
 print(len(files), digest(out / "Dare.zip"))
 
 if args.split_player:
@@ -165,5 +166,5 @@ if args.split_player:
                 key = path.relative_to(app).as_posix()
                 if key.startswith("runtime/player/") == video:
                     name = key.removeprefix("runtime/player/") if video else "Dare/" + key
-                    archive.writestr(zipfile.ZipInfo(name), path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=3 if video else 6)
+                    archive.writestr(zipfile.ZipInfo(name), path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL)
         print(part, (out/part).stat().st_size, digest(out/part))

@@ -174,6 +174,19 @@ for d in (
         w.requestActivate()
         assert QTest.qWaitForWindowActive(w, 3000), (d, "window inactive")
     assert evaluate(d + ".opened"), (d, "not fully open")
+    assert w.activeFocusItem() and w.activeFocusItem().activeFocusOnTab(), (d, "no initial control")
+    if d in ("editBridges", "importRules"):
+        editor = "bridgeInput" if d == "editBridges" else "listInput"
+        before = evaluate(editor + ".value")
+        for _ in range(10):
+            if evaluate(editor + ".activeFocus"):
+                break
+            QTest.keyClick(w, Qt.Key_Tab)
+        assert evaluate(editor + ".activeFocus"), d
+        QTest.keyClick(w, Qt.Key_Tab)
+        assert not evaluate(editor + ".activeFocus") and evaluate(editor + ".value") == before
+        QTest.keyClick(w, Qt.Key_Backtab, Qt.ShiftModifier)
+        assert evaluate(editor + ".activeFocus") and evaluate(editor + ".value") == before
     QTest.keyClick(w, Qt.Key_Escape)
     for _ in range(20):
         QTest.qWait(40)
@@ -182,6 +195,20 @@ for d in (
     assert not evaluate(d + ".visible"), (d, "Escape did not close dialog")
 evaluate("countryDialog.open();picker.target=allow;picker.open()")
 QTest.qWait(120)
+for _ in range(12):
+    QTest.keyClick(w, Qt.Key_Down)
+QTest.qWait(100)
+assert evaluate("countryRows.currentIndex===11 && countryRows.contentY>0 && countryRows.currentItem.activeFocus")
+selected_code = evaluate("countryRows.currentItem.modelData.code")
+QTest.keyClick(w, Qt.Key_Space)
+QTest.qWait(80)
+assert evaluate("picker.draft") == selected_code
+assert evaluate("countryRows.currentIndex===11 && countryRows.currentItem.activeFocus")
+QTest.keyClick(w, Qt.Key_Up)
+assert evaluate("countryRows.currentIndex===10")
+QTest.keyClick(w, Qt.Key_Tab)
+assert not evaluate("countryRows.activeFocus")
+evaluate('picker.draft="";query.forceActiveFocus()')
 evaluate('query.text="германия"')
 QTest.qWait(90)
 assert evaluate("countryRows.count") == 1
@@ -475,6 +502,9 @@ if os.name == "nt":
     assert evaluate("warpEditor.textMode")
     raw_editor = visual_item("warpConfig")
     masked = raw_editor.property("text")
+    assert raw_editor.hasActiveFocus()
+    QTest.keyClick(w, Qt.Key_Tab)
+    assert not raw_editor.hasActiveFocus() and raw_editor.property("text") == masked
     assert private.decode() not in masked and "PrivateKey = <скрыт>" in masked
     assert "[2001:db8::1]:1701" in masked
     raw_editor.setProperty("text", masked + "\n# <скрыт>\n")
@@ -733,6 +763,18 @@ assert w.grabWindow().save(str(out / "ports-small.png"))
 QTest.keyClick(w, Qt.Key_Escape)
 assert not evaluate("portsDialog.visible")
 print("G04 compact 600x480 keyboard and reduced motion OK")
+evaluate("countryDialog.open()")
+QTest.qWait(160)
+for _ in range(14):
+    if evaluate("strict.activeFocus"):
+        break
+    QTest.keyClick(w, Qt.Key_Tab)
+QTest.qWait(60)
+assert evaluate("strict.activeFocus && countryScroll.contentItem.contentY>0")
+assert evaluate("strict.y+strict.height<=countryScroll.contentItem.contentY+countryScroll.availableHeight+1")
+QTest.keyClick(w, Qt.Key_Escape)
+QTest.qWait(150)
+print("G04 dialog focus, editor Tab, country scrolling and keyboard selection OK")
 if os.name == "nt":
     import win_tun
     assert not visual_item("tunButton").isEnabled()

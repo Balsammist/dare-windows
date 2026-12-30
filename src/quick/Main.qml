@@ -41,6 +41,8 @@ ApplicationWindow {
     readonly property color inkPrimary: "#102e60"
     readonly property color secondaryContainer: "#394760"
     readonly property color inkSecondary: "#d9e3ff"
+    readonly property color tonalButton: "#91a5c9"
+    readonly property color inkTonalButton: "#11233f"
     readonly property color surface: "#111318"
     readonly property color container: "#1d2027"
     readonly property color high: "#282a32"
@@ -147,14 +149,14 @@ ApplicationWindow {
         property int symbolSize:solo?24:18
         property bool solo: !text
         property string hint: ""
-        property color fg: !enabled?app.subtle:kind==="filled"?app.inkPrimary:kind==="tonal"?app.inkSecondary:app.primary
-        property color bg: !enabled && kind!=="text"?app.outline:kind==="filled"?app.primary:kind==="tonal"?app.secondaryContainer:"transparent"
+        property color fg: !enabled?app.subtle:kind==="filled"?app.inkPrimary:kind==="tonal"?app.inkTonalButton:app.primary
+        property color bg: !enabled && kind!=="text"?app.outline:kind==="filled"?app.primary:kind==="tonal"?app.tonalButton:"transparent"
         implicitHeight: 48
         implicitWidth: solo ? 48 : Math.max(64,inner.implicitWidth+(kind==="text"?24:36))
         hoverEnabled: true
         opacity: enabled ? 1 : .66
         focusPolicy: Qt.StrongFocus
-        Accessible.name: text || hint
+        Accessible.name: text && hint && text!==hint ? text+", "+hint : text || hint
         Keys.onReturnPressed:click()
         Keys.onEnterPressed:click()
         ToolTip.visible: hovered && hint.length>0
@@ -164,7 +166,7 @@ ApplicationWindow {
             implicitHeight: 40; color: b.bg
             radius: b.down?8:height/2
             border.width: b.visualFocus?2:0
-            border.color: b.kind==="filled"?app.inkPrimary:app.primary
+            border.color: b.fg
             Behavior on radius { enabled:!app.reduceMotion; NumberAnimation {duration: 120} }
             Rectangle {anchors.fill:parent;radius:parent.radius;color:b.fg;opacity:b.down||b.visualFocus?.1:b.hovered?.08:0}
         }
@@ -275,7 +277,7 @@ ApplicationWindow {
                 id:choices;clip:true;implicitHeight:contentHeight
                 model:choice.popup.visible?choice.delegateModel:null
                 currentIndex:choice.highlightedIndex
-                ScrollBar.vertical:ScrollBar {}
+                ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка вариантов"}
             }
         }
     }
@@ -302,7 +304,7 @@ ApplicationWindow {
         Keys.onReturnPressed:click()
         Keys.onEnterPressed:click()
         hoverEnabled:true
-        Accessible.name:text+(detail?", "+detail:"")
+        Accessible.name:[text,detail,trailing].filter(s=>s.length).join(", ")
         background: RowState {control:tile}
         contentItem:RowLayout {
             spacing:12
@@ -417,8 +419,9 @@ ApplicationWindow {
                 objectName:"portsShortcut";text:"Порты";symbol:"\ue8be";onClicked:portsDialog.open()
             }
         }
-        ScrollView {
+        NamedScroll {
             id:scroll
+            scrollLabel:app.titles[app.page]
             anchors {left:parent.left;right:parent.right;top:bar.bottom;bottom:parent.bottom}
             contentWidth:availableWidth
             contentHeight:active.height+24
@@ -554,9 +557,9 @@ ApplicationWindow {
                         Heading {text:"Мостов в наборе"}
                         Note {text:"От 1 до 4 при автоматическом выборе или работе по списку"}
                     }
-                    ActionButton {text:"−";hint:"Уменьшить";enabled:app.cfg.pool_size>1;onClicked:backend.pool(app.cfg.pool_size-1)}
+                    ActionButton {text:"−";hint:"Уменьшить число мостов в наборе";enabled:app.cfg.pool_size>1;onClicked:backend.pool(app.cfg.pool_size-1)}
                     Txt {text:String(app.cfg.pool_size);font.pixelSize:16}
-                    ActionButton {text:"+";hint:"Увеличить";enabled:app.cfg.pool_size<4;onClicked:backend.pool(app.cfg.pool_size+1)}
+                    ActionButton {text:"+";hint:"Увеличить число мостов в наборе";enabled:app.cfg.pool_size<4;onClicked:backend.pool(app.cfg.pool_size+1)}
                 }
                 Toggle {text:"Проверять мосты в фоне";hint:"При сбоях Dare меняет частоту проверок";checked:app.cfg.background;onClicked:backend.option("background",checked)}
             }
@@ -569,7 +572,7 @@ ApplicationWindow {
                     Note {text:"Порт SOCKS5"}
                     Note {text:"Транспорт"}
                     Field {id:requestCountry;placeholderText:"Код страны";text:app.cfg.country;maximumLength:2}
-                    Field {id:upstream;placeholderText:"Необязательно";text:app.cfg.upstream;maximumLength:5}
+                    Field {id:upstream;Accessible.name:"Порт SOCKS5";placeholderText:"Необязательно";text:app.cfg.upstream;maximumLength:5}
                     Choice {id:sourceType;implicitHeight:56;Accessible.name:"Транспорт";Layout.fillWidth:true;displayText:currentIndex===0?"Авто":currentText;model:["auto","webtunnel","obfs4"];currentIndex:model.indexOf(app.cfg.requestTransport)}
                 }
                 RowLayout {
@@ -662,12 +665,12 @@ ApplicationWindow {
                     Flow {
                         Layout.fillWidth:true;spacing:8
                         enabled:!app.cfg.profileBusy
-                        ActionButton {symbol:"\ue2c7";text:"Импорт .conf";kind:!app.cfg.profiles[index] && index===0?"filled":"tonal";onClicked:{profileFile.slot=index;profileFile.open()}}
-                        ActionButton {visible:!app.cfg.candidate;text:"Создать профиль";onClicked:{registration.slot=index;registration.open()}}
-                        ActionButton {visible:app.cfg.candidate;text:"Повторить проверку";onClicked:backend.retryProfile(index)}
-                        ActionButton {visible:app.cfg.profiles[index];text:"Проверить";kind:"filled";onClicked:backend.probe(index)}
-                        ActionButton {visible:app.cfg.profiles[index];text:"Экспорт";onClicked:{exportPrompt.slot=index;exportPrompt.open()}}
-                        ActionButton {visible:app.cfg.profiles[index];text:"Удалить";kind:"text";onClicked:{removeProfile.slot=index;removeProfile.open()}}
+                        ActionButton {hint:modelData;symbol:"\ue2c7";text:"Импорт .conf";kind:!app.cfg.profiles[index] && index===0?"filled":"tonal";onClicked:{profileFile.slot=index;profileFile.open()}}
+                        ActionButton {hint:modelData;visible:!app.cfg.candidate;text:"Создать профиль";onClicked:{registration.slot=index;registration.open()}}
+                        ActionButton {hint:modelData;visible:app.cfg.candidate;text:"Повторить проверку";onClicked:backend.retryProfile(index)}
+                        ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Проверить";kind:"filled";onClicked:backend.probe(index)}
+                        ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Экспорт";onClicked:{exportPrompt.slot=index;exportPrompt.open()}}
+                        ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Удалить";kind:"text";onClicked:{removeProfile.slot=index;removeProfile.open()}}
                     }
                 }
             }
@@ -735,11 +738,12 @@ ApplicationWindow {
                     "Чтобы оставить ключ, сохраните <скрыт> в строке PrivateKey. Новый ключ будет виден при вводе. DNS и AllowedIPs сохраняются для экспорта.":
                     "Endpoint — IP и порт сервера. Все строки профиля доступны в режиме «Текст .conf»."
             }
-            ScrollView {
+            NamedScroll {
+                scrollLabel:"Конфигурация WARP"
                 visible:warpEditor.textMode
                 Layout.fillWidth:true;Layout.fillHeight:true
                 clip:true
-                TextArea {
+                FormArea {
                     id:configText;objectName:"warpConfig"
                     Accessible.name:"Конфигурация WARP"
                     readOnly:app.cfg.profileBusy
@@ -752,8 +756,9 @@ ApplicationWindow {
                     }
                 }
             }
-            ScrollView {
+            NamedScroll {
                 id:warpScroll
+                scrollLabel:"Параметры WARP"
                 clip:true
                 ScrollBar.vertical.policy:warpForm.implicitHeight>height?ScrollBar.AlwaysOn:ScrollBar.AsNeeded
                 visible:!warpEditor.textMode
@@ -848,7 +853,7 @@ ApplicationWindow {
             spacing:8
             Card {
                 Heading {text:"Маршрут для домена"}
-                Field {id:domain;objectName:"domain";placeholderText:"Например, gemini.google.com"}
+                Field {id:domain;objectName:"domain";Accessible.name:"Маршрут для домена";placeholderText:"Например, gemini.google.com"}
                 ActionButton {visible:!!domain.text;text:"Очистить";kind:"text";onClicked:domain.clear()}
                 RowLayout {
                     visible:app.online && !!domain.text
@@ -1457,16 +1462,36 @@ ApplicationWindow {
             id:reveal;target:sheet;property:"scale";from:.98;to:1;duration:100;easing.type:Easing.OutCubic
         }
         onAboutToShow:snack.close()
+        onOpened:Qt.callLater(function(){
+            if(!sheet.opened || !sheet.activeFocus || app.activeFocusItem?.activeFocusOnTab)return
+            const first=sheet.contentItem.nextItemInFocusChain(true)
+            if(first && first.activeFocusOnTab)first.forceActiveFocus(Qt.TabFocusReason)
+        })
         closePolicy:Popup.CloseOnEscape|Popup.CloseOnPressOutside
         background:Rectangle {radius:28;color:app.high}
         Overlay.modal:Rectangle {color:"#66000000"}
     }
-    component Editor: ScrollView {
+    component FormArea: TextArea {
+        // Tab moves between controls. Pasted lists keep any embedded tabs.
+        Keys.onTabPressed:nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        Keys.onBacktabPressed:nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+    }
+    component NamedScroll: ScrollView {
+        id:view
+        required property string scrollLabel
+        ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка по вертикали · "+view.scrollLabel}
+        ScrollBar.horizontal:ScrollBar {Accessible.name:"Прокрутка по горизонтали · "+view.scrollLabel}
+    }
+    component Editor: NamedScroll {
+        id:parentEditor
+        required property string label
+        scrollLabel:label
         property alias value:area.text
         property alias placeholder:area.placeholderText
         Layout.fillWidth:true;Layout.preferredHeight:Math.min(212,app.height-268)
-        TextArea {
+        FormArea {
             id:area
+            Accessible.name:parentEditor.label
             padding:12;color:app.ink
             font.family:"Roboto";font.pixelSize:14
             textFormat:TextEdit.PlainText
@@ -1533,10 +1558,12 @@ ApplicationWindow {
                 ActionButton {symbol:"\ue5cd";kind:"text";hint:"Закрыть";onClicked:logDialog.close()}
             }
             Note {text:"До 300 событий. Адреса и ключи скрыты."}
-            ScrollView {
+            NamedScroll {
+                scrollLabel:"Журнал Tor"
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(336,app.height-290)
                 TextArea {
                     id:logArea;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap
+                    Accessible.name:"Журнал Tor"
                     padding:12;color:app.ink;font.pixelSize:14;textFormat:TextEdit.PlainText
                     placeholderText:"Событий пока нет";placeholderTextColor:app.subtle
                     background:Rectangle{color:app.surface;radius:8}
@@ -1597,8 +1624,20 @@ ApplicationWindow {
                 Heading {text:"Страны выхода";font.pixelSize:22}
                 ActionButton {text:"Применить набор стран";onClicked:{allow.text="nl de fi se no pl us it fr es";exclude.text="";deny.text="ru cn by kp ir sy vn cu ni ve";strict.checked=false;countryDialog.unknown=1}}
             }
-            ScrollView {
+            NamedScroll {
                 id:countryScroll
+                scrollLabel:"Страны выхода"
+                Connections {
+                    target:app
+                    function onActiveFocusItemChanged() {
+                        if(!countryDialog.opened || !countryScroll.activeFocus)return
+                        const item=app.activeFocusItem
+                        if(!item || !item.activeFocusOnTab)return
+                        const view=countryScroll.contentItem
+                        const y=item.mapToItem(countryFields,0,0).y
+                        view.contentY=Math.max(0,Math.min(y,Math.max(view.contentY,y+item.height-view.height)))
+                    }
+                }
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(countryFields.implicitHeight,app.height-208)
                 contentWidth:availableWidth;clip:true
                 ColumnLayout {
@@ -1641,29 +1680,45 @@ ApplicationWindow {
                 id:query
                 placeholderText:"Название или код страны"
                 leftPadding:60;rightPadding:52
-                background:Rectangle {color:app.container;radius:28}
+                background:Rectangle {color:app.container;radius:28;border.color:app.primary;border.width:query.activeFocus?2:0}
                 Sym {x:24;text:"\ue8b6";anchors.verticalCenter:parent.verticalCenter}
                 ActionButton {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:"\ue5cd";kind:"text";visible:!!query.text;hint:"Очистить поиск";onClicked:query.clear()}
-                onTextChanged:countryRows.positionViewAtBeginning()
+                onTextChanged:{countryRows.currentIndex=0;countryRows.positionViewAtBeginning()}
+                Keys.onDownPressed:countryRows.focusRow(0)
                 onAccepted:if(countryRows.count===1) picker.draft=backend.toggleCountry(picker.draft,countryRows.model[0].code)
             }
             ListView {
                 id:countryRows
+                function focusRow(n,reason=Qt.TabFocusReason) {
+                    if(!count)return
+                    currentIndex=Math.max(0,Math.min(n,count-1))
+                    positionViewAtIndex(currentIndex,ListView.Contain)
+                    currentItem?.forceActiveFocus(reason)
+                }
+                function toggleRow(n,code,keyboard) {
+                    // Changing the draft recreates the delegates. Restore focus from the view.
+                    const y=contentY
+                    picker.draft=backend.toggleCountry(picker.draft,code)
+                    forceLayout()
+                    contentY=y
+                    focusRow(n,keyboard?Qt.TabFocusReason:Qt.MouseFocusReason)
+                }
                 Layout.fillWidth:true;Layout.preferredHeight:Math.min(336,app.height-292);clip:true
                 model:picker.visible?backend.countryList(query.text,picker.draft):[]
-                ScrollBar.vertical:ScrollBar {}
+                ScrollBar.vertical:ScrollBar {Accessible.name:"Прокрутка списка стран"}
                 Note {anchors.centerIn:parent;visible:!countryRows.count;text:"Совпадений нет"}
                 delegate:Tile {
                     required property var modelData
+                    required property int index
+                    activeFocusOnTab:activeFocus || ListView.isCurrentItem
+                    Keys.onDownPressed:countryRows.focusRow(index+1)
+                    Keys.onUpPressed:if(index===0)query.forceActiveFocus(Qt.BacktabFocusReason);else countryRows.focusRow(index-1)
+                    onActiveFocusChanged:if(activeFocus)countryRows.positionViewAtIndex(index,ListView.Contain)
                     width:ListView.view.width-12
                     text:modelData.title;trailing:modelData.code.toUpperCase()
                     endSymbol:modelData.chosen?"\ue5ca":""
                     Accessible.checkable:true;Accessible.checked:modelData.chosen
-                    onClicked:{
-                        const y=countryRows.contentY
-                        picker.draft=backend.toggleCountry(picker.draft,modelData.code)
-                        countryRows.contentY=y
-                    }
+                    onClicked:countryRows.toggleRow(index,modelData.code,visualFocus)
                 }
             }
             RowLayout {
@@ -1743,7 +1798,7 @@ ApplicationWindow {
                 Note {visible:app.net.task==="qr";text:"Поиск QR · до 30 с"}
             }
             Image {source:app.net.frame;visible:!!app.net.frame;cache:false;Layout.preferredHeight:Math.min(140,app.height/5);Layout.fillWidth:true;fillMode:Image.PreserveAspectFit}
-            Editor {id:bridgeInput;Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368)-(app.net.frame?app.height/6:0));placeholder:"obfs4 …"}
+            Editor {id:bridgeInput;label:"Список мостов";Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368)-(app.net.frame?app.height/6:0));placeholder:"obfs4 …"}
             RowLayout {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:editBridges.close()}
@@ -1909,7 +1964,7 @@ ApplicationWindow {
                     importRules.loading=backend.fetchGeo()
                 }
             }
-            Editor {id:listInput;Layout.preferredHeight:Math.min(112,Math.max(52,app.height-462));placeholder:"Домены или Switchy. Для обновления сохраните имя источника.";onValueChanged:importRules.report=null}
+            Editor {id:listInput;label:"Домены или Switchy";Layout.preferredHeight:Math.min(112,Math.max(52,app.height-462));placeholder:"Домены или Switchy. Для обновления сохраните имя источника.";onValueChanged:importRules.report=null}
             RowLayout {
                 Note {text:"Список"}
                 Choice {id:listRoute;model:importRules.routes;Accessible.name:"Домены списка";onCurrentIndexChanged:importRules.report=null}

@@ -119,6 +119,15 @@ class Binding:
             return self.root / name / "drover.ini"
         raise Conflict("Повреждена копия настроек Discord.")
 
+    def copied_original(self, rows, key, current):
+        # An updater may carry the configured ini (or a bound shortcut) to
+        # another location. Compare against the snapshot before this update.
+        matches = {row["before"] for source, row in rows.items()
+                   if (source in self.links) == (key in self.links) and row["after"] == current}
+        if len(matches) > 1:
+            raise Conflict("У копии Discord несколько исходных настроек. Проверьте файлы вручную.")
+        return next(iter(matches), None)
+
     def detect(self):
         if not (self.root / "Discord.exe").is_file() and not (self.root / "Update.exe").is_file():
             raise Conflict("Discord не найден. Установите приложение для Windows.")
@@ -164,7 +173,8 @@ class Binding:
         mode, targets = self.detect()
         old = load(BACKUP, {})
         runtime = str(Path(__file__).parent)
-        rows = old.get("files", {}).copy()
+        previous = old.get("files", {})
+        rows = previous.copy()
         for key, data in targets.items():
             current = encode(data)
             link = key in self.links
@@ -173,14 +183,13 @@ class Binding:
                 # Repair only exact known copies. Leave foreign edits alone.
                 if current not in (rows[key]["before"], rows[key]["after"]):
                     raise Conflict("Настройки Discord изменены другой программой.")
-                unchanged = old.get("runtime") == runtime if link else old["port"] == port
-                if unchanged:
+                if link and old.get("runtime") == runtime:
                     continue
+                # A missing version may have skipped a port change. Recompute
+                # each ini from its own original bytes, regardless of old.port.
                 original = rows[key]["before"]
             else:
-                # An updater can carry the already bound ini into app-N+1.
-                original = next((r["before"] for r in rows.values()
-                                 if not link and r["after"] == current), current)
+                original = self.copied_original(previous, key, current) or current
             raw = base64.b64decode(original)
             new = configure_link(raw, self.root) if link else configure_ini(raw, port)
             rows[key] = dict(before=original, after=encode(new))
@@ -192,15 +201,34 @@ class Binding:
         old = load(BACKUP, {})
         if not old:
             return
+        if self.root.is_junction() or self.root.is_symlink():
+            raise Conflict("Проверьте каталог Discord.")
+        # Unbinding can race the 30 s synchronization timer. Cover copies
+        # made since the last sync, leaving unrelated files untouched.
+        rows = old["files"].copy()
+        extra = {key: path for key, path in self.links.items() if key not in rows}
+        for folder in self.root.glob("app-*"):
+            if (folder.name not in rows and VERSION.fullmatch(folder.name)
+                    and not folder.is_symlink() and not folder.is_junction()
+                    and (folder / "Discord.exe").is_file() and (folder / "version.dll").is_file()):
+                extra[folder.name] = folder / "drover.ini"
+        for key, path in extra.items():
+            if path.is_file():
+                current = encode(read(path))
+                original = self.copied_original(old["files"], key, current)
+                if original is not None:
+                    rows[key] = dict(before=original, after=current)
         targets = {}
-        for key, row in old["files"].items():
+        for key, row in rows.items():
             path = self.path(key)
             if path.is_file():
+                if path.parent.is_symlink():
+                    raise Conflict("Проверьте расположение файлов Discord.")
                 data = read(path)
                 if encode(data) not in (row["after"], row["before"]):
                     raise Conflict("Настройки Discord изменены извне. Копия сохранена.")
                 targets[key] = data
-        self.commit(old, {}, targets)
+        self.commit(dict(old, files=rows), {}, targets)
 
     def commit(self, old, new, targets):
         changed = []

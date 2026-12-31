@@ -256,7 +256,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.6.0"
+    readonly property string versionLabel:"0.6.1-beta.1"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -1914,6 +1914,31 @@ ApplicationWindow {
                 Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
                 Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
                 ActionButton {objectName:"showWelcome";kind:"text";text:"Открыть первую настройку";onClicked:app.welcoming=true}
+            }
+            Card {
+                id:updateCard
+                readonly property var view:updater.state
+                property bool expandedNotes:false
+                Heading {text:"Обновления";objectName:"updatesHeading"}
+                Note {text:"Dare "+app.versionLabel+"  ·  Windows x64"+(updateCard.view.last?"\nПоследняя проверка "+updateCard.view.last:"")}
+                Toggle {objectName:"autoUpdates";text:"Проверять автоматически";hint:"Раз в сутки через GitHub. Установка только с вашего согласия.";checked:updateCard.view.auto;enabled:!updateCard.view.busy;onClicked:updater.option("auto",checked)}
+                Toggle {objectName:"previewUpdates";text:"Предварительные версии";hint:"Включить бета-версии и кандидатов в релиз.";checked:updateCard.view.preview;enabled:!updateCard.view.busy;onClicked:updater.option("preview",checked)}
+                Note {visible:!!text;text:updateCard.view.message;textFormat:Text.PlainText;color:app.primary}
+                ColumnLayout {
+                    visible:!!updateCard.view.version
+                    Layout.fillWidth:true
+                    Heading {text:"Dare "+updateCard.view.version+"  ·  "+updateCard.view.size;font.pixelSize:17}
+                    Note {visible:updateCard.view.player;text:"Вместе с Dare обновится установленный модуль проверки YouTube."}
+                    Note {visible:!!text;text:updateCard.view.notes;textFormat:Text.PlainText;maximumLineCount:updateCard.expandedNotes?200:5;elide:Text.ElideRight}
+                    ActionButton {visible:updateCard.view.notes.length>180;kind:"text";text:updateCard.expandedNotes?"Свернуть":"Что нового";onClicked:updateCard.expandedNotes=!updateCard.expandedNotes}
+                }
+                Flow {
+                    Layout.fillWidth:true;spacing:8
+                    ActionButton {objectName:"checkUpdates";visible:updateCard.view.phase!=="ready";enabled:!updateCard.view.busy;text:"Проверить обновления";onClicked:updater.check(true)}
+                    ActionButton {objectName:"downloadUpdate";visible:updateCard.view.phase==="available";text:"Скачать";kind:"filled";onClicked:updater.fetch()}
+                    ActionButton {visible:updateCard.view.phase==="loading";text:"Пауза";onClicked:updater.pause()}
+                    ActionButton {objectName:"applyUpdate";visible:updateCard.view.phase==="ready";text:"Установить и перезапустить";kind:"filled";onClicked:updater.apply()}
+                }
             }
             Card {
                 Heading {text:"Модули";objectName:"modulesHeading"}

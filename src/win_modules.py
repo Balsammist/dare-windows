@@ -241,6 +241,10 @@ class Modules(QObject):
     def start(self, key, source):
         if self.active or key not in CAT or present(key):
             return
+        updates=getattr(self.parent(),"updates",None)
+        if updates and updates.phase in ("loading","ready","applying"):
+            self.parent().notice.emit("Сначала завершите обновление Dare")
+            return
         self.active = key
         self.pause = Gate()
         self.paused = False

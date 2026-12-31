@@ -39,7 +39,7 @@ def fetch(req, port):
     return urllib.request.urlopen(req, timeout=25)
 
 
-def download(url, path, length, progress, pause, port=None):
+def download(url, path, length, progress, pause, port=None, *, segmented=False):
     uri = urlsplit(url)
     if uri.scheme != 'https' and not (uri.scheme == 'http' and uri.hostname == '127.0.0.1'):
         raise ValueError('Укажите HTTPS-адрес каталога пакетов')
@@ -47,7 +47,7 @@ def download(url, path, length, progress, pause, port=None):
         raise ValueError('Проверьте папку загрузки')
     if path.exists() and path.stat().st_size > length:
         path.unlink()
-    split = url.startswith(RELEASE + '/') and length > CHUNK
+    split = (segmented or url.startswith(RELEASE + '/')) and length > CHUNK
     failures = 0
     while not pause.is_set():
         offset = path.stat().st_size if path.exists() else 0

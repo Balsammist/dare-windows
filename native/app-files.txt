@@ -1,5 +1,6 @@
 actions.py
 adaptive.py
+apply_update.py
 availability.py
 bridges.py
 cloud.svg
@@ -31,6 +32,9 @@ tor_rescue.py
 torlog.py
 traffic.py
 tunnel_client.py
+update.pub
+update_client.py
+update_signature.py
 win_discord.py
 win_moat.py
 win_modules.py
@@ -39,5 +43,6 @@ win_player.py
 win_task.py
 win_tor.py
 win_tun.py
+win_updates.py
 worker.py
 youtube.mjs

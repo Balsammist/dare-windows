@@ -1841,10 +1841,15 @@ def main():
     from win_modules import Modules
     backend = Backend()
     backend.modules = Modules(backend)
+    from win_updates import Updates
+    updates = Updates(backend,LOCAL_APPS)
+    backend.updates = updates
+    app.aboutToQuit.connect(updates.pause)
     app.aboutToQuit.connect(backend.modules.close)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", backend)
     engine.rootContext().setContextProperty("modules", backend.modules)
+    engine.rootContext().setContextProperty("updater",updates)
     engine.rootContext().setContextProperty("firstRun", (STATE/"setup.pending").exists())
     engine.load(QUrl.fromLocalFile(str(ROOT / "quick/Main.qml")))
     if not engine.rootObjects() or not isinstance(engine.rootObjects()[0], QQuickWindow):
@@ -1860,6 +1865,7 @@ def main():
         from snapshot import capture
 
         capture(engine.rootObjects()[0], backend)
+    updates.start(engine.rootObjects()[0])
     result = app.exec()
     # Destroy QML bindings while their Python context object still exists.
     engine.deleteLater()

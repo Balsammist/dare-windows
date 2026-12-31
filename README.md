@@ -4,6 +4,10 @@
 
 **Dare 0.6.0 · Windows x64** · [Установщик](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Setup-x64.exe) · [Portable](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Portable-x64.zip) · [SHA-256](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/SHA256SUMS.txt)
 
+## Разработка в dev
+
+Сборка 0.6.1-beta.1 добавляет проверку GitHub Releases и установку после подтверждения. У стабильной 0.6.0 этой функции ещё нет. Первый переход на версию с обновлениями выполняется вручную. [Порядок сборки и подписи](BUILD.md).
+
 ## Запуск
 
 1. Запустите установщик или распакуйте Portable и откройте Dare.exe. Не запускайте из архива.

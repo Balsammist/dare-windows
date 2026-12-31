@@ -34,14 +34,17 @@ def verify(folder, expected):
 def unpack(archive, folder, expected):
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()
-        if len(names) != len(expected) or set(names) != expected.keys():
+        prefix = 'player/' if names and all(name.startswith('player/') for name in names) else ''
+        if (len(names) != len(expected) or {n.removeprefix(prefix) for n in names} != expected.keys()
+                or any(Path(n).is_absolute() or '..' in Path(n).parts or ':' in n or chr(92) in n
+                       or Path(n).as_posix()!=n for n in expected)):
             raise PlayerError("Для этой сборки нужен другой пакет Dare-player.zip")
         needed = sum(size for _, size in expected.values())
         if shutil.disk_usage(folder).free < needed:
             raise PlayerError(f"Для проигрывателя нужно ещё {(needed+1048575)//1048576} МиБ свободного места")
         # Never derive a destination from an untrusted ZIP entry.
         for key, (_, size) in expected.items():
-            info = package.getinfo(key)
+            info = package.getinfo(prefix+key)
             if info.file_size != size:
                 raise PlayerError("Размер файла проигрывателя не совпал")
             target = folder / key

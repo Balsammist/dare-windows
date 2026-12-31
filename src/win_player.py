@@ -64,7 +64,7 @@ def prepare(runtime):
             return
         archive = runtime.parent / "Dare-player.zip"
         if not archive.is_file():
-            raise PlayerError("Положите Dare-player.zip рядом с Dare.exe и повторите проверку")
+            raise PlayerError("Установите модуль проверки YouTube на вкладке «Диагностика»")
         with tempfile.TemporaryDirectory(prefix="player-", dir=runtime) as temp:
             staged = Path(temp)/"ready"
             staged.mkdir()

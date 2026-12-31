@@ -65,7 +65,7 @@ def verify_file(path,mtime,size):
             raise ValueError('geoip')
 
 
-def tor_options(cfg):
+def tor_options(cfg, *, verify_geo=True):
     if cfg['geo_unknown'] not in ('auto','0','1') or any(type(cfg[k])!=bool for k in ('background','strict_nodes')):
         raise ValueError('country-code')
     used=set()
@@ -81,7 +81,7 @@ def tor_options(cfg):
         used.update(codes)
         if codes:
             lines.append(option+' '+','.join('{'+c+'}' for c in codes))
-    if used or cfg['geo_unknown']=='1':
+    if verify_geo and (used or cfg['geo_unknown']=='1'):
         try:
             for name in ('geoip','geoip6'):
                 path=(ROOT/'bundle/data' if os.name=='nt' else Path('/usr/share/tor'))/name

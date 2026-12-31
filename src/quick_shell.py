@@ -140,7 +140,7 @@ class Shell:
         self.activity()
         self.update()
         c = load()
-        if startup:
+        if not self.window.property("welcoming"):
             self.connect_at_login()
         if startup and c["login_hidden"] and c["tray"]:
             QTimer.singleShot(5000, self.ensure_access)
@@ -160,7 +160,7 @@ class Shell:
             return
         self.login_handled = True
         c = load()
-        if login_allowed(c) and c["login_connect"] and self.backend.started is None and not self.backend.runner:
+        if c["login_connect"] and self.backend.started is None and not self.backend.runner:
             self.backend.toggle()
 
     def receive_login(self):

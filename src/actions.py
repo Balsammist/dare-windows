@@ -354,7 +354,7 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
             'Telegram Web':lambda:curl_check(proxy,'https://web.telegram.org/',200),
             'YouTube HTTPS':lambda:curl_check(proxy,'https://www.youtube.com/generate_204',204),
             'ChatGPT HTTPS':lambda:curl_check(proxy,'https://chatgpt.com/',200)}
-    if service in ('YouTube','Все'):
+    if service in ('YouTube','Все') and (os.name!='nt' or (ROOT/'player/node.exe').is_file()):
         jobs['YouTube видео'] = lambda:youtube_video(port)
     if service == 'OpenAI':
         jobs = {k:v for k,v in jobs.items() if k.startswith(('ChatGPT','OpenAI'))}
@@ -434,7 +434,7 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
         if not pending:
             raise Problem('Нет сохранённого устройства.')
         from model import read_state
-        via_tor = json.loads(read_state(pending/'registration.json')).get('_via_tor',False)
+        via_tor = via_tor or json.loads(read_state(pending/'registration.json')).get('_via_tor',False)
     if via_tor:
         port = tor_proxy_port(cfg)
         status = load('status.json',{})
@@ -454,9 +454,20 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
             raise Problem('Укажите порт внешнего HTTP-прокси в настройках.')
         connection['proxy'] = f'http://127.0.0.1:{port}'
         via = f'через локальный порт {port}'
+    issue = STATE/'warp-registration.json'
+    def record_failure(stage, exc):
+        # Store only known fields. Never log curl output, bodies, tokens or keys.
+        match = re.search(r'(HTTP |curl exit )(\d{1,3})$', str(exc))
+        code = match[0] if match else 'нет корректного ответа'
+        if code == 'HTTP 429':
+            detail = 'Cloudflare просит подождать перед следующей попыткой.'
+        elif code == 'HTTP 403':
+            detail = 'Cloudflare отклонил запрос.'
+        else:
+            detail = 'Не удалось получить профиль.'
+        save(issue, dict(reason=f'{stage} · {via} · {code}. {detail}', at=int(time.time())))
     folder = STATE/'devices'
     folder.mkdir(mode=0o700,exist_ok=True)
-    marker = folder/'last-attempt'
     from model import file_lock
     with (folder/'lock').open('a') as lock:
         file_lock(lock,blocking=False)
@@ -470,22 +481,26 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
         elif resume:
             raise Problem('Не найдено устройство для активации.')
         else:
-            if marker.exists() and time.time()-marker.stat().st_mtime < 3600:
-                left = 60-int((time.time()-marker.stat().st_mtime)/60)
-                raise Problem(f'Одна регистрация в час. Повторите через {left} мин или проверьте сохранённый ключ.')
-            save(marker,str(int(time.time())))
+            # Only a persisted, validated configuration starts the local cooldown.
+            # Old last-attempt files could represent a failed network request.
+            now = time.time()
+            last = max((f.stat().st_mtime for f in folder.glob('*/candidate.conf')
+                        if f.is_file()), default=0)
+            if 0 <= now-last < 3600:
+                left = 60-int((now-last)/60)
+                raise Problem(f'Профиль WARP уже получен. Создать следующий можно через {left} мин. Сохранённый профиль можно проверить сейчас.')
             try:
                 key, device = new_device(**connection)
             except RuntimeError as exc:
-                if str(exc).endswith(('curl exit 5','curl exit 6','curl exit 7')):
-                    marker.unlink(missing_ok=True)
-                raise Problem(f'{explain(exc)} · {via}. Проверьте доступ к api.cloudflareclient.com.')
+                record_failure('Регистрация', exc)
+                raise Problem(f'{explain(exc)} · {via}. Профиль не получен. Проверьте доступ к api.cloudflareclient.com.') from None
             path = Path(tempfile.mkdtemp(dir=folder))
             save(path/'key',key.decode())
             save(path/'registration.json',dict(device,_via_tor=via_tor))
         try:
             data = request('PATCH', BASE_URL+'/'+quote(device['id'],safe=''),{'warp_enabled':True},device['token'],**connection)
         except RuntimeError as exc:
+            record_failure('Активация', exc)
             raise Problem(f'{explain(exc)} · {via}. Устройство сохранено. Повторите активацию.') from None
         if not data.get('warp_enabled') or not data.get('config'):
             raise Problem('Cloudflare создал устройство, но не подтвердил включение WARP.')
@@ -504,5 +519,7 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
                    'AllowedIPs = 0.0.0.0/0, ::/0','PersistentKeepalive = 25',
                    'Endpoint = '+transport['address']+':'+str(transport['port'])]
         raw = '\n'.join(fields)+'\n'
+        wg(raw,slot)
         save(path/'candidate.conf',raw)
+        issue.unlink(missing_ok=True)
         return accept(slot,raw,retry_ports=True)

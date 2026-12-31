@@ -265,7 +265,7 @@ def validate(cfg):
             type(v) != int or not PORT_MIN <= v <= PORT_MAX for v in ports(cfg)):
         raise ValueError('ports')
     number(cfg['pool_size'],1,4)
-    tor_options(cfg)
+    tor_options(cfg, verify_geo=cfg['tor'])
     validate_routes(cfg)
     if cfg.get('registration_port') is not None:
         number(cfg['registration_port'],1,65535)

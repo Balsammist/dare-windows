@@ -19,7 +19,7 @@ if os.name == "nt":
     # Keep explicit Qt backend choices intact.
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
     os.environ["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
-    os.environ["LOCALAPPDATA"] = str(LOCAL_APPS / "Dare Quick")
+    os.environ["LOCALAPPDATA"] = str(ROOT.parent / "Data" if (ROOT.parent / "portable.flag").exists() else LOCAL_APPS / "Dare Modular")
     os.environ["QT_PLUGIN_PATH"] = str(ROOT / "bin/PySide6/plugins")
     os.environ["QML_IMPORT_PATH"] = str(ROOT / "bin/PySide6/qml")
     for key in ["QML2_IMPORT_PATH", "QT_QUICK_CONTROLS_CONF", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
@@ -364,6 +364,8 @@ class Backend(QObject):
             profileBusy=self.profileBusy,
             profileMessage=self.profileMessage,
             candidate=self.pendingProfile(),
+            registrationIssue=worker.snapshot("warp-registration.json").get("reason",""),
+            activating=bool(actions.pending_activation()),
             transports=TRANSPORTS,
             transport=TRANSPORTS[MODES.index(c["mode"])],
             bridges=[row(b, i) for i, b in enumerate(c["bridges"])],
@@ -981,6 +983,11 @@ class Backend(QObject):
 
     @Slot()
     def fetchBridges(self):
+        from win_modules import present
+        if not present("tor"):
+            self.modules.required.emit()
+            self.notice.emit("Сначала установите модуль Tor")
+            return
         if os.name != "nt" or self.fetching:
             return
         from win_moat import requested, replenish, manual_active
@@ -1026,6 +1033,11 @@ class Backend(QObject):
     @Slot()
     @Slot(int)
     def ping(self, index=-1, allow_disabled=False):
+        from win_modules import present
+        if not present("tor"):
+            self.modules.required.emit()
+            self.notice.emit("Сначала установите модуль Tor")
+            return
         if self.batch:
             self.cancel.set()
             self.pingInfo.update(stopping=True, status="Останавливаем проверку…")
@@ -1191,6 +1203,11 @@ class Backend(QObject):
             return False
 
     def profileJob(self, i, operation, store=True, editing=False):
+        from win_modules import present
+        if not present("mihomo"):
+            self.modules.required.emit()
+            self.notice.emit("Сначала установите модуль Mihomo")
+            return
         if self.profileBusy or i not in range(len(SLOTS)):
             return
         self.profileBusy = True
@@ -1202,6 +1219,7 @@ class Backend(QObject):
             self.profileMessage = message
             if success and store:
                 self.before = None
+                (STATE/"warp-registration.json").unlink(missing_ok=True)
                 self.update(warp=True)
             else:
                 self.refresh()
@@ -1234,10 +1252,11 @@ class Backend(QObject):
         self.profileJob(i, lambda: actions.create_device(SLOTS[i], consent=True, via_tor=viaTor))
 
     @Slot(int)
-    def retryProfile(self, i):
+    @Slot(int, bool)
+    def retryProfile(self, i, viaTor=False):
         def retry():
             if actions.pending_activation():
-                return actions.create_device(SLOTS[i], consent=True, resume=True)
+                return actions.create_device(SLOTS[i], consent=True, resume=True, via_tor=viaTor)
             raw = actions.pending_candidate()
             if not raw:
                 raise actions.Problem("Нет сохранённого кандидата")
@@ -1304,6 +1323,11 @@ class Backend(QObject):
 
     @Slot(int, str)
     def diagnose(self, index, service):
+        from win_modules import present
+        if service == "YouTube" and not present("player"):
+            self.modules.required.emit()
+            self.notice.emit("Для проверки воспроизведения установите модуль проверки YouTube")
+            return
         if not self.runner or service not in ("Все","Telegram","Discord","OpenAI","YouTube"):
             return
         cfg = load()
@@ -1452,6 +1476,14 @@ class Backend(QObject):
         self.poll()
 
     @Slot()
+    def connectSetup(self):
+        # A previous toggle can still be shutting down when the next route is enabled.
+        if self.runner and worker.stop.is_set():
+            self.startAfterStop = True
+        elif not self.runner:
+            self.toggle()
+
+    @Slot()
     def toggle(self):
         if self.runner:
             if self.tunnel:
@@ -1469,6 +1501,11 @@ class Backend(QObject):
             if os.name != "nt":
                 self.notice.emit("Тест интерфейса Linux · подключение отключено")
                 return
+            from win_modules import present
+            if not present("mihomo") or (c["tor"] and not present("tor")):
+                self.modules.required.emit()
+                self.notice.emit("Для подключения через Tor установите модуль Tor")
+                return
             self.previousTick = None
             worker.stop.clear()
             worker.wake.clear()
@@ -1483,6 +1520,12 @@ class Backend(QObject):
     def poll(self):
         if self.runner and not self.runner.is_alive():
             self.runner = None
+            if getattr(self, "startAfterStop", False):
+                self.startAfterStop = False
+                c = load()
+                if c["tor"] or (c["warp"] and c["profiles"]):
+                    self.connectSetup()
+                    return
         if os.name == "nt" and self.runner:
             from PySide6.QtNetwork import QNetworkInterface
             tick = time.monotonic()
@@ -1739,6 +1782,16 @@ def main():
     app.setOrganizationName("Dare")
     app.setApplicationName("Dare")
     app.setWindowIcon(QIcon(str(ROOT / "dare.svg")))
+    installed = not (ROOT.parent/"portable.flag").exists()
+    if installed:
+        STATE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        guard = (STATE.parent/"installed.lock").open("ab")
+        try:
+            file_lock(guard, False)
+        except BlockingIOError:
+            from quick_shell import activate_existing
+            activate_existing(startup)
+            return 0
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = (STATE / "qml.lock").open("ab")
     try:
@@ -1747,6 +1800,21 @@ def main():
         from quick_shell import activate_existing
         activate_existing(startup)
         return 0
+    QFontDatabase.addApplicationFont(str(ROOT / 'quick/fonts/Roboto.ttf'))
+    if (ROOT.parent / "portable.flag").exists():
+        from portable_profile import prompt
+        if not prompt(STATE):
+            return 0
+    if installed and not startup:
+        from existing_profile import prepare
+        try:
+            lock = prepare(STATE, ROOT.parent/"first.launch", lock, file_lock)
+        except OSError:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(None, "Dare", "Не удалось подготовить профиль. Закройте другие копии Dare и проверьте доступ к папке настроек.")
+            return 1
+        if lock is None:
+            return 0
     if startup:
         if os.name == "nt":
             from quick_shell import login_allowed
@@ -1755,14 +1823,29 @@ def main():
         elif not load()["login"]:
             return 0
     if not (STATE / "settings.json").exists():
-        save(STATE / "settings.json", dict(load(), zones=False))
+        (STATE / "setup.pending").touch()
+        from model import INTERNAL_PORTS, BASE_MAX
+        initial = dict(load(), zones=False, tor=True, warp=True)
+        for candidate in range(initial["port"], min(BASE_MAX + 1, initial["port"] + 512), INTERNAL_PORTS+3):
+            try:
+                worker.free_ports(dict(initial,port=candidate))
+            except OSError:
+                continue
+            initial["port"] = candidate
+            break
+        save(STATE / "settings.json", initial)
     fonts = ROOT / "quick/fonts"
     for f in ["Roboto.ttf", "Symbols.ttf"]:
         if QFontDatabase.addApplicationFont(str(fonts / f)) < 0:
             raise RuntimeError(f)
+    from win_modules import Modules
     backend = Backend()
+    backend.modules = Modules(backend)
+    app.aboutToQuit.connect(backend.modules.close)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", backend)
+    engine.rootContext().setContextProperty("modules", backend.modules)
+    engine.rootContext().setContextProperty("firstRun", (STATE/"setup.pending").exists())
     engine.load(QUrl.fromLocalFile(str(ROOT / "quick/Main.qml")))
     if not engine.rootObjects() or not isinstance(engine.rootObjects()[0], QQuickWindow):
         return 2

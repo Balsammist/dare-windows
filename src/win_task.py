@@ -5,7 +5,19 @@ import sys
 import time
 
 
+def enable_qr():
+    import PySide6
+    folder = Path(__file__).parent / "bundle/qr"
+    if folder.is_dir() and str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+        PySide6.__path__.insert(0, str(folder / "PySide6"))
+        global _qr_dll, _qt_dll
+        _qt_dll = os.add_dll_directory(str(Path(PySide6.__file__).parent))
+        _qr_dll = os.add_dll_directory(str(folder / "PySide6"))
+
+
 def qr_lines(image):
+    enable_qr()
     from win_tor import parse_bridges
     from zxingcpp import BarcodeFormat, read_barcode
     if image.isNull():
@@ -27,11 +39,13 @@ def preview(image):
 
 
 def scan(path, folder):
+    enable_qr()
     from model import save
     from PySide6.QtGui import QGuiApplication, QImageReader
     os.environ["QT_PLUGIN_PATH"] = str(Path(__file__).parent / "bin/PySide6/plugins")
     os.environ["QT_MEDIA_BACKEND"] = "windows"
     app = QGuiApplication([])
+    app.addLibraryPath(str(Path(__file__).parent / "bundle/qr/PySide6/plugins"))
     if path:
         if Path(path).stat().st_size > 8*1024*1024:
             raise ValueError

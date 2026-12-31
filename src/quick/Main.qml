@@ -17,7 +17,212 @@ ApplicationWindow {
     title: "Dare"
     color: "#111318"
     font.family: "Roboto"
+    property Item inlineControl:null
+    property bool welcoming:firstRun
+    readonly property bool hasTor:modules.rows.some(r=>r.key==="tor" && r.ready)
+    readonly property bool hasPlayer:modules.rows.some(r=>r.key==="player" && r.ready)
+    Component {
+        id:welcomePage
+        Item {
+            id:tour
+            property int step:0
+            readonly property bool viaTor:app.cfg.tor && app.hasTor
+            readonly property bool torReady:viaTor && !!app.net.torMs
+            readonly property bool skipping:step===2 && !app.hasPlayer && !modules.activeKey
+            readonly property bool canAdvance:step===3 ? torReady : step===1 ? profileReady && app.cfg.warp : true
+            function withoutRoute(key){
+                if(app.cfg[key])backend.option(key,false)
+                if(!app.cfg[key])next()
+            }
+            readonly property bool usable:app.cfg.tor || (app.cfg.warp && profileReady)
+            onProfileReadyChanged:if(profileReady && app.cfg.warp && step===1)backend.connectSetup()
+            function enableRoute(key,checked){
+                if(app.cfg[key]!==checked)backend.option(key,checked)
+                if(checked && app.cfg[key])backend.connectSetup()
+            }
+            component Brand: Item {
+                property int size:96
+                implicitWidth:size;implicitHeight:size
+                Image {anchors.fill:parent;source:"../dare.svg";sourceSize.width:parent.size;sourceSize.height:parent.size}
+                Repeater {
+                    model:["cloud","onion"]
+                    Image {
+                        required property int index
+                        required property string modelData
+                        anchors.fill:parent;source:"../"+modelData+".svg";sourceSize.width:parent.size;sourceSize.height:parent.size
+                        opacity:tour.step===(index===0?1:3)?1:0
+                        Behavior on opacity {enabled:!app.reduceMotion;NumberAnimation {duration:240;easing.type:Easing.OutCubic}}
+                    }
+                }
+            }
+            readonly property bool wide:width>=900
+            readonly property bool profileReady:app.cfg.profiles.some(Boolean)
+            readonly property var steps:[0,3,1,2,4]
+            readonly property color accent:step===1?"#ffbf91":step===3?"#d5bcff":step===4?app.mint:app.primary
+            function next(){
+                if(step===4){
+                    if(modules.finishSetup()){app.welcoming=false;app.navigate(0)}
+                }else step=steps[steps.indexOf(step)+1]
+            }
+            onStepChanged:introScroll.contentItem.contentY=0
+            Rectangle {
+                id:art;visible:tour.wide;width:visible?Math.round(parent.width*.34):0
+                anchors {top:parent.top;bottom:parent.bottom;left:parent.left;margins:16}
+                color:"#192334";radius:30;clip:true
+                Repeater {
+                    model:4
+                    Rectangle {
+                        required property int index
+                        width:art.width*(.48+index*.32);height:width;radius:width/2
+                        anchors.centerIn:parent;color:"transparent"
+                        border.width:1;border.color:tour.accent;opacity:.36-index*.068
+                    }
+                }
+                Repeater {
+                    model:3
+                    Rectangle {
+                        required property int index
+                        width:index===tour.step%3?18:10;height:width;radius:width/2
+                        color:tour.accent
+                        x:parent.width/2-width/2+parent.width*(.24+.16*index)*Math.cos([-.7,2.45,1.02][index])
+                        y:parent.height/2-height/2+parent.width*(.24+.16*index)*Math.sin([-.7,2.45,1.02][index])
+                    }
+                }
+                Brand {anchors.centerIn:parent}
+                Txt {text:"Dare";font.pixelSize:25;font.weight:600;anchors {top:parent.top;left:parent.left;margins:28}}
+                Txt {text:"Первая настройка";color:app.subtle;anchors {bottom:parent.bottom;left:parent.left;margins:28}}
+            }
+            Item {
+                anchors {left:art.right;right:parent.right;top:parent.top;bottom:parent.bottom;rightMargin:16}
+                ColumnLayout {
+                    id:panel;spacing:16;width:Math.min(610,parent.width-40);anchors.horizontalCenter:parent.horizontalCenter
+                    anchors {top:parent.top;bottom:parent.bottom;topMargin:24;bottomMargin:24}
+                    RowLayout {
+                        Brand {visible:!tour.wide;size:32}
+                        Txt {text:["Знакомство","WARP","Модули","Tor","Готово"][tour.step];color:tour.accent;font.pixelSize:16;font.weight:600}
+                        Item {Layout.fillWidth:true}
+                        Repeater {
+                            model:tour.steps
+                            Rectangle {
+                                required property int modelData
+                                implicitWidth:modelData===tour.step?32:10;implicitHeight:8;radius:4
+                                color:tour.steps.indexOf(modelData)<=tour.steps.indexOf(tour.step)?tour.accent:app.outline
+                            }
+                        }
+                    }
+                    NamedScroll {
+                        id:introScroll;Layout.fillHeight:true;Layout.fillWidth:true;clip:true
+                        scrollLabel:"Первая настройка";contentWidth:availableWidth
+                        contentHeight:Math.max(availableHeight,body.implicitHeight+12)
+                        ColumnLayout {
+                            id:body;spacing:15;width:introScroll.availableWidth-8
+                            y:Math.max(4,(introScroll.availableHeight-height)/2)
+                            Heading {
+                                text:["Добро пожаловать в Dare","Настроим WARP","Дополнительные модули","Настроим Tor","Всё готово"][tour.step]
+                                font.pixelSize:app.height<560?26:32;font.weight:600
+                            }
+                            Note {
+                                font.pixelSize:16
+                                text:["Dare помогает открывать сайты и подключать приложения через WARP или Tor. Можно использовать оба способа вместе.",
+                                      "Создайте профиль или откройте готовый файл. Dare проверит соединение и сразу подключит WARP.",
+                                      "Модули можно установить и позже в настройках.",
+                                      "Начните с автоматического режима. Если подключиться не удастся, выберите другой способ или добавьте мосты.",
+                                      "Проверьте свой выбор. Позже всё можно изменить в настройках."][tour.step]
+                            }
+                            Card {
+                                visible:tour.step===0
+                                Heading {text:"Сначала — Tor"}
+                                Note {text:"Dare подключится к Tor и проверит соединение. Через него можно получить профиль WARP, даже если Cloudflare недоступен напрямую."}
+                                Line {}
+                                Heading {text:"Затем — WARP и модули"}
+                                Note {text:"Создайте профиль WARP или откройте готовый файл. В конце можно добавить проверку YouTube. Любой шаг можно пропустить."}
+                            }
+                            Card {
+                                visible:tour.step===1
+                                Heading {text:tour.profileReady?"Профиль готов":"Профиль WARP"}
+                                Note {visible:!tour.profileReady;text:"При создании Dare зарегистрирует устройство в Cloudflare и проверит соединение. Закрытый ключ останется на компьютере."}
+                                Note {visible:!!text;text:app.cfg.profileMessage || app.cfg.registrationIssue;color:app.primary}
+                                Note {
+                                    visible:!tour.profileReady && !app.cfg.profileBusy && (!app.cfg.candidate || app.cfg.activating)
+                                    text:tour.viaTor?(tour.torReady?"Запрос пойдёт через Tor. Если связь прервётся, Dare не перейдёт на прямое подключение.":"Ждём подключения Tor. "+app.net.tor+" Чтобы изменить параметры, нажмите «Назад»."):app.cfg.registrationIssue?"Если Cloudflare недоступен напрямую, вернитесь на предыдущий шаг и подключитесь к Tor.":"Dare обратится к Cloudflare напрямую."
+                                }
+                                ActionButton {visible:tour.viaTor && !app.net.running && !tour.profileReady;text:"Подключить Tor";onClicked:backend.connectSetup()}
+                                Flow {
+                                    visible:!tour.profileReady;enabled:!app.cfg.profileBusy;Layout.fillWidth:true;spacing:8
+                                    ActionButton {
+                                        objectName:"createFirst";kind:"filled"
+                                        enabled:!tour.viaTor || tour.torReady || (app.cfg.candidate && !app.cfg.activating)
+                                        text:app.cfg.activating?"Повторить активацию":app.cfg.candidate?"Повторить проверку":tour.viaTor?"Создать через Tor":"Создать профиль"
+                                        onClicked:if(app.cfg.candidate)backend.retryProfile(0,tour.viaTor);else{registration.torRetry=tour.viaTor;registration.slot=0;present(registration)}
+                                    }
+                                    ActionButton {objectName:"importFirst";text:"Открыть .conf";onClicked:{profileFile.slot=0;present(profileFile)}}
+                                }
+                                Note {visible:tour.profileReady && app.cfg.warp;text:app.net.warpMs?"WARP подключён · "+app.net.warpMs:app.net.warp;color:app.net.warpMs?app.mint:app.primary}
+                                ActionButton {
+                                    visible:tour.profileReady;objectName:"checkFirstWarp"
+                                    readonly property bool running:app.net.running && app.cfg.warp
+                                    text:!running?"Подключиться":app.net.checking?"Проверяем…":"Проверить соединение"
+                                    kind:running?"tonal":"filled";enabled:!app.net.checking && !app.cfg.profileBusy
+                                    onClicked:if(running)backend.check();else tour.enableRoute("warp",true)
+                                }
+                            }
+                            ActionButton {objectName:"skipWarp";visible:tour.step===1;kind:"text";text:"Продолжить без WARP";enabled:!app.cfg.profileBusy;onClicked:tour.withoutRoute("warp")}
+                            Toggle {objectName:"builtInTor";visible:tour.step===2 && app.hasTor;enabled:false;checked:true;text:"Tor";hint:"Встроен в Dare. Подключение можно изменить на вкладке Tor."}
+                            Note {visible:tour.step===2 && !app.hasPlayer;text:app.online?"Модуль проверки YouTube загрузится через Dare.":app.net.running?"Дождитесь подключения Dare или выберите ZIP.":"Можно скачать модуль проверки YouTube напрямую или выбрать ZIP."}
+                            ModuleCard {moduleKey:"player";visible:tour.step===2 && !app.hasPlayer}
+                            Note {visible:tour.step===2 && app.hasPlayer;color:app.mint;text:"Модуль проверки YouTube установлен"}
+                            ActionButton {visible:tour.step===2 && !app.hasPlayer;enabled:!modules.activeKey;text:"Установить из ZIP";kind:"text";onClicked:present(offlinePackage)}
+                            Dialogs.FileDialog {
+                                id:offlinePackage
+                                nameFilters:["Модули Dare (*.zip)"]
+                                onAccepted:modules.pickPackage(selectedFile)
+                            }
+                            Card {
+                                visible:tour.step===3 && app.hasTor
+                                Tile {text:"Способ подключения";detail:app.cfg.transport;onClicked:present(modes)}
+                                Tile {text:"Добавить свои мосты";detail:"Текст, файл или QR-код";onClicked:{editBridges.adding=true;present(editBridges)}}
+                                Note {visible:app.net.running && tour.viaTor;text:tour.torReady?"Tor подключён · "+app.net.torMs:app.net.tor;color:tour.torReady?app.mint:app.primary}
+                                ActionButton {
+                                    objectName:"firstTor"
+                                    readonly property bool running:app.net.running && tour.viaTor && app.net.phase!=="stopping"
+                                    text:!running?"Подключиться":app.net.checking?"Проверяем…":"Проверить соединение"
+                                    kind:running?"tonal":"filled";enabled:!app.net.checking
+                                    onClicked:if(running)backend.check();else tour.enableRoute("tor",true)
+                                }
+                            }
+                            ActionButton {objectName:"skipTor";visible:tour.step===3;kind:"text";text:"Продолжить без Tor";onClicked:tour.withoutRoute("tor")}
+                            Note {visible:tour.step===3 && !app.hasTor;text:"Файлы Tor не найдены. Распакуйте Dare заново или повторите установку."}
+                            Card {
+                                visible:tour.step===4
+                                Repeater {
+                                    model:[["Tor",!app.hasTor?"Не установлен":app.cfg.tor?"Включён":"Выключен"],["WARP",!app.cfg.warp?"Выключен":tour.profileReady?"Включён":"Нет профиля"],["Проверка YouTube",app.hasPlayer?"Установлена":modules.activeKey==="player"?"Устанавливается":"Не установлена"]]
+                                    delegate:RowLayout {
+                                        required property var modelData
+                                        Heading {text:modelData[0];font.pixelSize:16}
+                                        Txt {text:modelData[1];color:app.subtle}
+                                    }
+                                }
+                            }
+                            Note {visible:tour.step===4;text:app.online?"Dare подключён.":app.net.running?"Dare подключается. За процессом можно следить на главной.":tour.usable?"Соединение не установлено. Проверьте состояние на главной.":"Когда будете готовы, добавьте профиль WARP или включите Tor."}
+                        }
+                    }
+                    RowLayout {
+                        ActionButton {objectName:"setupBack";visible:tour.step>0;text:"Назад";kind:"text";enabled:!app.cfg.profileBusy && !modules.activeKey;onClicked:tour.step=tour.steps[tour.steps.indexOf(tour.step)-1]}
+                        ActionButton {visible:tour.step===0;text:"Настроить позже";kind:"text";onClicked:if(modules.finishSetup())app.welcoming=false}
+                        Item {Layout.fillWidth:true}
+                        ActionButton {
+                            objectName:"setupNext";visible:tour.canAdvance;kind:tour.skipping?"text":"filled";enabled:!app.cfg.profileBusy && modules.activeKey!=="tor"
+                            text:tour.step===0?"Начать":tour.step===4?"Открыть Dare":tour.skipping?"Пропустить":"Далее"
+                            onClicked:tour.next()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     property int page: 0
+    Connections {target:modules; function onRequired(){if(!app.welcoming)app.navigate(1)}}
     property bool reduceMotion: backend.reduceMotion()
     onActiveChanged: if (active) {
         reduceMotion=backend.reduceMotion()
@@ -51,7 +256,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.6.0 dev"
+    readonly property string versionLabel:"0.6.0"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -379,7 +584,8 @@ ApplicationWindow {
     }
     Rectangle {
         id:rail
-        width:app.expanded?240:96
+        visible:!app.welcoming
+        width:app.welcoming?0:app.expanded?240:96
         color:"#181b22"
         anchors {left:parent.left;top:parent.top;bottom:parent.bottom}
         Row {
@@ -432,10 +638,10 @@ ApplicationWindow {
         RowLayout {
             id:bar
             anchors {top:parent.top;horizontalCenter:parent.horizontalCenter}
-            height:76;width:app.columnWidth
+            visible:!app.welcoming;height:visible?76:0;width:app.columnWidth
             Txt {text:app.titles[app.page];font.pixelSize:28;font.weight:600;Layout.fillWidth:true}
             ActionButton {
-                visible:app.page===1 || app.page===4
+                visible:app.page===1 || app.page===4;enabled:app.hasTor;opacity:enabled?1:.35
                 text:app.page===1?"Журнал Tor":"";hint:"Журнал Tor";symbol:"\ueb8e"
                 kind:app.page===1?"tonal":"text";onClicked:present(logDialog)
             }
@@ -444,15 +650,88 @@ ApplicationWindow {
                 objectName:"portsShortcut";text:"Порты";symbol:"\ue8be";onClicked:present(portsDialog)
             }
         }
+        Rectangle {
+            id:transfer;objectName:"transferBar"
+            property bool inlineVisible:false
+            property string label:""
+            property bool held:false
+            readonly property bool showing:modules.activeKey!=="" && !inlineVisible
+            property real progress:showing?1:0
+            Behavior on progress {
+                enabled:!app.reduceMotion
+                NumberAnimation {
+                    duration:transfer.showing?300:180
+                    easing.type:Easing.BezierSpline
+                    easing.bezierCurve:transfer.showing?[.05,.7,.1,1,1,1]:[.3,0,.8,.15,1,1]
+                }
+            }
+            visible:progress>0;enabled:showing;opacity:progress;clip:true
+            function sync(){
+                if(!modules.activeKey){inlineVisible=false;return}
+                label=modules.progressText;held=modules.onHold
+                const control=app.inlineControl
+                if(!control || !control.visible){inlineVisible=false;return}
+                for(let p=control.parent;p;p=p.parent){
+                    if(!p.clip)continue
+                    const y=control.mapToItem(p,0,0).y
+                    if(y+control.height*.5<0 || y+control.height*.5>p.height){inlineVisible=false;return}
+                }
+                inlineVisible=true
+            }
+            Connections {target:modules;function onChanged(){Qt.callLater(transfer.sync)}}
+            Timer {interval:80;running:!!modules.activeKey;repeat:true;onTriggered:transfer.sync()}
+            anchors {top:bar.bottom;horizontalCenter:parent.horizontalCenter}
+            width:app.columnWidth;height:56*progress
+            radius:18;color:app.high
+            RowLayout {
+                anchors {left:parent.left;right:parent.right;bottom:parent.bottom;leftMargin:8;rightMargin:12} height:56
+                spacing:10
+                AbstractButton {
+                    id:holdButton;objectName:"holdDownload"
+                    Layout.preferredWidth:40;Layout.preferredHeight:40
+                    hoverEnabled:true
+                    text:transfer.held?"Продолжить":"Приостановить"
+                    Accessible.name:text+" · "+modules.progressText
+                    ToolTip.visible:hovered;ToolTip.text:text
+                    onClicked:modules.stop()
+                    background:Rectangle {
+                        radius:20;color:holdButton.hovered?app.primary:app.tonalButton
+                        border.width:holdButton.visualFocus?2:0;border.color:app.ink
+                    }
+                    contentItem:Item {
+                        Row {
+                            anchors.centerIn:parent;spacing:4;visible:!transfer.held
+                            Repeater {model:2; Rectangle {width:4;height:16;radius:1;color:app.inkPrimary}}
+                        }
+                        Canvas {
+                            visible:transfer.held;anchors.centerIn:parent;width:22;height:22
+                            onVisibleChanged:if(visible)requestPaint()
+                            onPaint:{
+                                const p=getContext("2d")
+                                p.fillStyle=app.inkPrimary;p.beginPath();p.moveTo(6,3);p.lineTo(19,11);p.lineTo(6,19);p.closePath();p.fill()
+                            }
+                        }
+                    }
+                }
+                Txt {text:transfer.label;Layout.fillWidth:true;font.pixelSize:14;elide:Text.ElideRight}
+                ActionButton {visible:!app.welcoming;kind:"text";text:"Модули";onClicked:{app.navigate(5); Qt.callLater(function(){scroll.contentItem.contentY=Math.max(0,scroll.contentHeight-scroll.availableHeight)})}}
+            }
+        }
+        Loader {
+            active:app.welcoming;visible:active
+            anchors {top:transfer.bottom;left:parent.left;right:parent.right;bottom:parent.bottom}
+            sourceComponent:welcomePage
+        }
         NamedScroll {
-            id:scroll
+            id:scroll;visible:!app.welcoming
             scrollLabel:app.titles[app.page]
-            anchors {left:parent.left;right:parent.right;top:bar.bottom;bottom:parent.bottom}
+            anchors {left:parent.left;right:parent.right;top:transfer.bottom;topMargin:transfer.progress*8;bottom:parent.bottom}
             contentWidth:availableWidth
             contentHeight:active.height>availableHeight?active.height+24:active.height
             ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
             Loader {
                 id:active
+                active:!app.welcoming
                 width:app.columnWidth;x:(main.width-width)/2
                 sourceComponent:[dashboard,torPage,warpPage,routesPage,diagnostics,preferences][app.page]
             }
@@ -505,9 +784,9 @@ ApplicationWindow {
                 Tile {
                     text:"127.0.0.1:"+app.cfg.port
                     symbol:"\ue8be";trailing:"HTTP и SOCKS5"
-                    endSymbol:"\ue14d";implicitHeight:48
-                    Accessible.name:"Скопировать адрес прокси "+text
-                    onClicked:app.copy(text)
+                    objectName:"mainProxy";endSymbol:"\ue88e";implicitHeight:48
+                    Accessible.name:"Как использовать прокси "+text
+                    onClicked:app.explainPort(0)
                 }
                 RowLayout {
                     visible:!!app.net.tunnel.state
@@ -573,6 +852,7 @@ ApplicationWindow {
         id:torPage
         ColumnLayout {
             id:torView
+            ModuleCard {moduleKey:"tor"}
             spacing:12
             readonly property var rows:app.cfg.bridges
             readonly property var enabledRows:rows.filter(b=>b.active)
@@ -584,6 +864,9 @@ ApplicationWindow {
             function matches(b){
                 return !bridgeFilter.visible || (b.title+" "+b.state+" "+b.detail).toLowerCase().includes(bridgeFilter.text.trim().toLowerCase())
             }
+            ColumnLayout {
+                objectName:"torControls";Layout.fillWidth:true;spacing:12
+                enabled:app.hasTor;opacity:enabled?1:.34
             Card {
                 color:"#202735"
                 Toggle {
@@ -762,6 +1045,7 @@ ApplicationWindow {
                 ActionButton {text:"Отменить";kind:"text";enabled:app.cfg.undo;onClicked:backend.undo()}
             }
         }
+    }
     }
     Sheet {
         id:addBridges
@@ -970,17 +1254,21 @@ ApplicationWindow {
     }
     Sheet {
         id:registration
+        property bool torRetry:false
+        onOpened: viaTor.checked=torRetry
+        onClosed: torRetry=false
         property int slot:0
         ColumnLayout {
             anchors.fill:parent;spacing:16
             Heading {text:"Создать профиль WARP?";font.pixelSize:22}
             Note {text:"Dare зарегистрирует одно устройство в Cloudflare. Закрытый ключ останется на компьютере."}
-            Toggle {id:viaTor;text:"Через подключённый Tor";hint:checked?"Без перехода на прямой доступ":"Регистрация напрямую"}
-            Note {text:"Если проверка не пройдёт, Dare сохранит новый профиль отдельно. Повторная регистрация доступна через час."}
+            Toggle {id:viaTor;visible:app.hasTor && app.cfg.tor;enabled:!registration.torRetry;text:"Через подключённый Tor";hint:checked?"Без перехода на прямой доступ":"Регистрация напрямую"}
+            Note {text:"После получения профиля следующий можно создать через час. Если связь прервётся, повторите попытку. Уже полученный профиль можно проверить сразу."}
             RowLayout {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:registration.close()}
-                ActionButton {text:"Зарегистрировать";kind:"filled";onClicked:{registration.close();backend.registerProfile(registration.slot,true,viaTor.checked)}}
+                ActionButton {objectName:"confirmWarp";text:"Зарегистрировать";kind:"filled";enabled:!registration.torRetry || !!app.net.torMs
+                    onClicked:{const tor=registration.torRetry || (viaTor.visible && viaTor.checked);registration.close();backend.registerProfile(registration.slot,true,tor)}}
             }
         }
     }
@@ -1164,8 +1452,10 @@ ApplicationWindow {
                     }
                 }
             }
+            ModuleCard {moduleKey:"player"}
             Card {
                 id:tests
+                readonly property bool unavailable:app.probeServiceIndex===4 && !app.hasPlayer
                 readonly property var result:app.net.probe
                 readonly property bool running:app.net.task==="diagnostics"
                 readonly property bool retry:!!result.state && result.path===app.probePathIndex
@@ -1176,7 +1466,7 @@ ApplicationWindow {
                     Note {text:"Маршрут"}
                     Note {text:"Сервис"}
                     Choice {
-                        objectName:"probePath";Layout.fillWidth:true;enabled:!tests.running
+                        objectName:"probePath";Layout.fillWidth:true;enabled:!tests.running && !tests.unavailable;opacity:tests.unavailable?.34:1
                         model:["Общие правила","Tor","Основной WARP","Резервный WARP"]
                         Accessible.name:"Маршрут проверки"
                         currentIndex:app.probePathIndex
@@ -1184,7 +1474,7 @@ ApplicationWindow {
                     }
                     Choice {
                         objectName:"probeService";Layout.fillWidth:true;enabled:!tests.running
-                        model:app.probeServices
+                        model:app.hasPlayer?app.probeServices:["Все","Telegram","Discord","OpenAI","YouTube · нет модуля"]
                         Accessible.name:"Сервис"
                         currentIndex:app.probeServiceIndex
                         onActivated:app.probeServiceIndex=currentIndex
@@ -1192,12 +1482,12 @@ ApplicationWindow {
                 }
                 Note {
                     visible:!tests.running
-                    text:[
-                        "Включает загрузку медиа Telegram и видео YouTube. Проверка UDP не подтверждает работу звонков.",
+                    text:tests.unavailable?"Установите модуль проверки YouTube, чтобы запустить тестовое видео.":[
+                        "Dare загрузит медиа Telegram и, если установлен модуль проверки YouTube, запустит тестовое видео.",
                         "Проверим два дата-центра, веб-версию и загрузку медиа. Это расходует трафик.",
                         "Проверим API и Gateway. Через WARP доступна проверка UDP. Звонок не выполняется.",
                         "Проверим сайт ChatGPT, API и WebSocket без входа в аккаунт.",
-                        "Проверим HTTPS и запустим видео. Воспроизведение расходует трафик."
+                        "Dare проверит доступ к YouTube и запустит тестовое видео. Для воспроизведения нужен модуль проверки YouTube."
                     ][app.probeServiceIndex]
                 }
                 RowLayout {
@@ -1206,7 +1496,7 @@ ApplicationWindow {
                         objectName:"probeRun";kind:tests.running?"tonal":"filled"
                         text:tests.running?(app.net.cancelling?"Отменяем…":"Отменить проверку"):
                             tests.retry?"Повторить проверку":app.probeServiceIndex===0?"Проверить все сервисы":"Проверить "+app.probeServices[app.probeServiceIndex]
-                        enabled:tests.running?!app.net.cancelling:(app.online && !app.net.task)
+                        enabled:tests.running?!app.net.cancelling:(!tests.unavailable && app.online && !app.net.task);opacity:tests.unavailable?.34:1
                         onClicked:if(tests.running)backend.cancelTask()
                             else backend.diagnose(app.probePathIndex,app.probeServices[app.probeServiceIndex])
                     }
@@ -1540,7 +1830,7 @@ ApplicationWindow {
                 Toggle {text:"Показывать значок в трее";checked:app.cfg.tray;onClicked:backend.preference("tray",checked)}
                 Toggle {objectName:"loginToggle";text:"Запускать при входе в Windows";hint:app.cfg.loginHint || "";checked:app.cfg.login;onClicked:backend.preference("login",checked)}
                 Toggle {text:"Запускать свёрнутым в трей";enabled:app.cfg.login && app.cfg.tray;checked:app.cfg.login && app.cfg.login_hidden && app.cfg.tray;onClicked:backend.preference("login_hidden",checked)}
-                Toggle {text:"Подключаться при входе в Windows";enabled:app.cfg.login;checked:app.cfg.login && app.cfg.login_connect;onClicked:backend.preference("login_connect",checked)}
+                Toggle {objectName:"connectOnOpen";text:"Подключаться при входе в программу";hint:"При каждом запуске Dare, в том числе вручную.";checked:app.cfg.login_connect;onClicked:backend.preference("login_connect",checked)}
                 Tile {text:"При закрытии окна";detail:app.cfg.close_action==="quit"?"Выходить из Dare":app.cfg.tray?"Сворачивать в трей":"Сворачивать на панель задач";onClicked:{present(closeDialog)}}
             }
             Card {
@@ -1548,33 +1838,40 @@ ApplicationWindow {
                     Heading {text:"Локальный прокси"}
                     ActionButton {text:"Изменить порты";symbol:"\ue3c9";onClicked:present(portsDialog)}
                 }
-                Note {text:"Выберите протокол, чтобы скопировать ссылку для приложения."}
+                Note {text:"Нажмите на адрес для инструкции или на протокол, чтобы скопировать ссылку."}
                 Repeater {
                     model:app.portNames
-                    delegate:RowLayout {
+                    delegate:ColumnLayout {
                         id:address
                         required property string modelData
                         required property int index
                         readonly property bool configured:app.cfg.listeners[index]
                         readonly property string host:"127.0.0.1:"+app.cfg.ports[index]
-                        Layout.fillWidth:true;Layout.minimumHeight:52
-                        ColumnLayout {
-                            spacing:0
-                            Txt {text:address.modelData;font.pixelSize:16;font.weight:500}
-                            Note {text:address.configured?address.host:"Выключен"}
-                            Note {visible:address.configured && !!text;text:app.portRequirement(address.index)}
-                        }
-                        Repeater {
-                            model:["HTTP","SOCKS5"]
-                            delegate:ActionButton {
-                                required property string modelData
-                                objectName:"copy"+modelData+address.index
-                                visible:address.configured;kind:"text";symbol:"\ue14d";text:modelData
-                                hint:"Скопировать "+text+" · "+address.modelData
-                                Accessible.name:hint
-                                onClicked:app.copy(text.toLowerCase()+"://"+address.host)
+                        Layout.fillWidth:true;spacing:2
+                        Line {visible:address.index>0;Layout.bottomMargin:8}
+                        Txt {text:address.modelData;font.pixelSize:16;font.weight:500}
+                        Note {visible:!address.configured;text:"Выключен"}
+                        RowLayout {
+                            visible:address.configured
+                            Layout.fillWidth:true;spacing:4
+                            ActionButton {
+                                kind:"text";text:address.host;objectName:"portHelp"+address.index
+                                hint:"Как использовать этот порт";onClicked:app.explainPort(address.index)
+                            }
+                            Item {Layout.fillWidth:true}
+                            Repeater {
+                                model:["HTTP","SOCKS5"]
+                                delegate:ActionButton {
+                                    required property string modelData
+                                    objectName:"copy"+modelData+address.index
+                                    kind:"text";symbol:address.width>=386?"\ue14d":"";text:modelData
+                                    hint:"Скопировать "+text+" · "+address.modelData
+                                    Accessible.name:hint
+                                    onClicked:app.copy(text.toLowerCase()+"://"+address.host)
+                                }
                             }
                         }
+                        Note {visible:address.configured && !!text;text:app.portRequirement(address.index)}
                     }
                 }
             }
@@ -1616,9 +1913,151 @@ ApplicationWindow {
                 Heading {text:"Dare "+app.versionLabel+" · Windows x64"}
                 Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
                 Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
+                ActionButton {objectName:"showWelcome";kind:"text";text:"Открыть первую настройку";onClicked:app.welcoming=true}
+            }
+            Card {
+                Heading {text:"Модули";objectName:"modulesHeading"}
+                Note {text:"Mihomo встроен в Dare и обслуживает все подключения."}
+                Toggle {objectName:"settingsBuiltInTor";enabled:false;checked:app.hasTor;text:"Tor";hint:app.hasTor?"Встроен в Dare. Подключение можно изменить на вкладке Tor.":"Файлы Tor повреждены. Повторите установку."}
+                Note {text:"Источник — GitHub проекта Dare. Если рядом есть папка Modules, Dare возьмёт пакет из неё."}
+                Field {
+                    id:moduleUrl
+                    placeholderText:"Другой источник HTTPS (необязательно)"
+                    Accessible.name:"Адрес каталога пакетов"
+                    text:modules.source
+                    onEditingFinished:modules.source=text.trim()
+                }
+                Dialogs.FileDialog {
+                    id:moduleFile
+                    property string moduleKey
+                    nameFilters:["Пакет Dare (*.zip)"]
+                    onAccepted:modules.file(moduleKey,selectedFile)
+                }
+                Repeater {
+                    model:modules.rows.filter(row=>row.key!=="tor")
+                    delegate:ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth:true
+                        spacing:4
+                        Heading {text:modelData.title;font.pixelSize:16}
+                        Note {text:modelData.key==="tor"?"Подключает к сети Tor напрямую или через мосты.":"Проверяет, загружается ли видео на YouTube и начинается ли воспроизведение."}
+                        Note {text:modelData.size+(modelData.ready?" · Установлен":modelData.paused?" · Пауза":modelData.message?" · "+modelData.message:"")}
+                        RowLayout {
+                            visible:!modelData.ready
+                            ActionButton {
+                                objectName:"module_"+modelData.key
+                                property bool tracking:modelData.busy && visible
+                                onTrackingChanged:if(tracking)app.inlineControl=this
+                                Component.onCompleted:if(tracking)app.inlineControl=this
+                                enabled:modelData.enabled || modelData.busy
+                                text:modelData.busy?(modelData.paused?"Продолжить":"Пауза"):modelData.message==="Продолжить загрузку"?"Продолжить":modelData.message?"Повторить":"Установить"
+                                onClicked:if(modelData.busy)modules.stop();else modules.start(modelData.key,moduleUrl.text.trim())
+                            }
+                            ActionButton {
+                                kind:"text";text:"Выбрать ZIP";enabled:modelData.enabled
+                                onClicked:{moduleFile.moduleKey=modelData.key;moduleFile.open()}
+                            }
+                        }
+                    }
+                }
+            }
+
+
+
+        }
+    }
+    component ModuleCard: Card {
+        id:offer
+        required property string moduleKey
+        readonly property var info:modules.rows.find(row=>row.key===moduleKey)
+        readonly property bool tor:moduleKey==="tor"
+        readonly property bool narrow:app.columnWidth<520
+        readonly property string title:tor?"Tor · не установлен":"Проверка YouTube · нет модуля"
+        visible:!!info && !info.ready
+        color:tor?"#202b40":"#193032"
+        GridLayout {
+            columns:offer.narrow?1:2
+            columnSpacing:16;rowSpacing:10
+            Layout.fillWidth:true
+            RowLayout {
+                spacing:14; Layout.fillWidth:true
+                Rectangle {
+                    implicitWidth:44;implicitHeight:44;radius:22
+                    color:offer.tor?app.secondaryContainer:"#274849"
+                    ChannelIcon {
+                        anchors.centerIn:parent;width:24;height:24
+                        visible:offer.tor && !offer.info?.busy;symbol:"\ue894";tint:app.primary
+                    }
+                    Row {
+                        anchors.centerIn:parent;spacing:4;visible:!!offer.info?.busy && !offer.info?.paused
+                        Repeater {model:2;Rectangle {width:4;height:16;radius:1;color:app.mint}}
+                    }
+                    AbstractButton {
+                        objectName:"hold_"+offer.moduleKey;anchors.fill:parent
+                        visible:!!offer.info?.busy;hoverEnabled:true;z:1
+                        text:offer.info?.paused?"Продолжить":"Приостановить"
+                        Accessible.name:text+" · "+offer.title
+                        ToolTip.visible:hovered;ToolTip.text:text
+                        onClicked:modules.stop()
+                        background:Rectangle {radius:22;color:parent.hovered?"#28ffffff":"transparent";border.width:parent.visualFocus?2:0;border.color:app.primary}
+                    }
+                    Canvas {
+                        visible:offer.info?.busy?!!offer.info?.paused:!offer.tor;anchors.centerIn:parent;width:24;height:24
+                        onVisibleChanged:if(visible)requestPaint()
+                        onPaint:{
+                            const p=getContext("2d")
+                            p.fillStyle=app.mint;p.beginPath();p.moveTo(7,4);p.lineTo(20,12);p.lineTo(7,20);p.closePath();p.fill()
+                        }
+                    }
+                }
+                ColumnLayout {
+                    spacing:3;Layout.fillWidth:true
+                    Heading {text:offer.info?.busy?offer.info.title:offer.title+"  ·  "+(offer.info?.local?"в комплекте":offer.info?.download??"");font.pixelSize:17}
+                    Note {
+                        text:offer.info?.paused?"Приостановлено":offer.info?.message || (offer.tor?"Позволяет подключаться к Tor напрямую или через мосты и выбирать страну выхода.":"Dare загрузит и запустит тестовое видео, чтобы проверить, работает ли YouTube через выбранное подключение.")
+                        color:offer.info?.message && !offer.info.busy && offer.info.message!=="Пауза"?app.warning:app.subtle
+                    }
+                }
+            }
+            ActionButton {
+                objectName:"offer_"+offer.moduleKey
+                property bool tracking:!!offer.info?.busy && visible
+                onTrackingChanged:if(tracking)app.inlineControl=this
+                Component.onCompleted:if(tracking)app.inlineControl=this
+                Layout.alignment:Qt.AlignRight|Qt.AlignVCenter
+                kind:"filled"
+                enabled:!!offer.info && (offer.info.enabled || offer.info.busy)
+                text:offer.info?.busy?(offer.info.paused?"Продолжить":"Пауза"):offer.info?.message==="Пауза"?"Продолжить":offer.info?.message==="Продолжить загрузку"?"Продолжить":offer.info?.message?"Повторить":"Установить"
+                Accessible.name:text+" · "+offer.title
+                onClicked:if(offer.info.busy)modules.stop();else modules.start(offer.moduleKey,modules.source)
             }
         }
     }
+
+
+    function explainPort(index){proxyHelp.index=index;proxyHelp.open()}
+    Sheet {
+        id:proxyHelp;objectName:"proxyHelp"
+        property int index:0
+        readonly property string port:String(app.cfg.ports[index])
+        readonly property string host:"127.0.0.1:"+port
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            Heading {text:app.portNames[proxyHelp.index];font.pixelSize:22}
+            Note {text:["Dare выберет маршрут по вашим правилам.","Через этот порт работает только Tor. Он поддерживает TCP.","Трафик этого приложения пойдёт только через WARP."][proxyHelp.index]}
+            Note {text:"1. Подключите Dare и оставьте его открытым.\n2. В настройках нужного приложения откройте «Прокси» и выберите HTTP или SOCKS5.\n3. Введите адрес и порт. Логин и пароль оставьте пустыми."}
+            Tile {text:"127.0.0.1";detail:"Адрес на этом компьютере";endSymbol:"\ue14d";onClicked:app.copy(text)}
+            Tile {text:proxyHelp.port;detail:"Порт";endSymbol:"\ue14d";onClicked:app.copy(text)}
+            Note {text:"Если приложение просит одну ссылку, скопируйте её ниже."}
+            Flow {
+                Layout.fillWidth:true;spacing:8
+                ActionButton {text:"HTTP";onClicked:app.copy("http://"+proxyHelp.host)}
+                ActionButton {text:"SOCKS5";onClicked:app.copy("socks5://"+proxyHelp.host)}
+                ActionButton {text:"Готово";kind:"filled";onClicked:proxyHelp.close()}
+            }
+        }
+    }
+
     component Sheet: Popup {
         id:sheet
         width:Math.min(app.width-48,560)

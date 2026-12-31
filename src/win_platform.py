@@ -48,12 +48,18 @@ def sensitive(path):
 
 
 def protect(path,data):
+    if sensitive(path) and (STATE/'portable.key').is_file() and path.is_relative_to(STATE):
+        from portable_profile import seal
+        return seal(data)
     if sensitive(path):
         return PREFIX+transform(data,True)
     return data
 
 
 def reveal(path,data):
+    if sensitive(path) and (STATE/'portable.key').is_file() and path.is_relative_to(STATE):
+        from portable_profile import open_record
+        return open_record(data)
     if sensitive(path) and data.startswith(PREFIX):
         return transform(data[len(PREFIX):],False)
     return data

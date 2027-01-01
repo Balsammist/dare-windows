@@ -61,7 +61,7 @@ def blocked(cfg, transport, cancel):
     raise InterruptedError
 
 
-def source_session(cfg):
+def source_session(cfg, lease=None):
     with source.supply():
         worker.stop.wait(12)
 

@@ -40,6 +40,15 @@ def guard(fn):
 
 @guard
 def activate():
+    import ctypes as ct
+    identity = ct.c_wchar_p()
+    get_id = ct.windll.shell32.GetCurrentProcessExplicitAppUserModelID
+    assert get_id(ct.byref(identity)) == 0
+    try:
+        assert identity.value == "Balsammist.Dare.Windows"
+        print("Dare taskbar identity", identity.value, flush=True)
+    finally:
+        ct.windll.ole32.CoTaskMemFree(identity)
     assert shell.window.isVisible() and not shell.app.windowIcon().isNull()
     assert q.load()["close_action"] == "tray"
     q.save(q.STATE / "settings.json", dict(q.load(), close_action="ask"))

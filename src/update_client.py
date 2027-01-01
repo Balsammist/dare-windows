@@ -12,7 +12,7 @@ from pathlib import Path
 
 from update_signature import verify
 
-VERSION = '0.7.0-beta.9'
+VERSION = '0.7.0-beta.10'
 REPO = 'https://api.github.com/repositories/1517067364'
 WEB = 'https://github.com/Balsammist/dare-windows'
 LIMITED = (403, 429)

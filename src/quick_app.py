@@ -1878,6 +1878,14 @@ def download_geoblock(port):
 def main():
     from PySide6.QtWidgets import QApplication
 
+    if os.name == "nt":
+        # Discord links also use pythonw.exe. Give only the Dare GUI its own
+        # taskbar identity before Qt creates any native windows.
+        import ctypes
+        set_id = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+        set_id.argtypes = (ctypes.c_wchar_p,)
+        set_id.restype = ctypes.c_long
+        set_id("Balsammist.Dare.Windows")
     app = QApplication(sys.argv)
     startup = "--login" in sys.argv
     app.setOrganizationName("Dare")

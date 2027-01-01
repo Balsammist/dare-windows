@@ -54,21 +54,21 @@ def unpack(archive, folder, expected):
         verify(folder, expected)
 
 
-def prepare(runtime):
+def prepare(runtime, target=None):
     try:
         expected = json.loads((runtime/"player.json").read_text(encoding="utf8"))
         if not {"node.exe", "chrome-headless-shell.exe"} <= expected.keys() or any(
                 Path(key).is_absolute() or ".." in Path(key).parts or ":" in key or "\\" in key
                 or Path(key).as_posix() != key for key in expected):
             raise PlayerError("Некорректный список файлов проигрывателя")
-        target = runtime / "player"
+        target = target or runtime / "player"
         if target.exists():
             verify(target, expected)
             return
         archive = runtime.parent / "Dare-player.zip"
         if not archive.is_file():
             raise PlayerError("Установите модуль проверки YouTube на вкладке «Диагностика»")
-        with tempfile.TemporaryDirectory(prefix="player-", dir=runtime) as temp:
+        with tempfile.TemporaryDirectory(prefix="player-", dir=target.parent) as temp:
             staged = Path(temp)/"ready"
             staged.mkdir()
             unpack(archive, staged, expected)

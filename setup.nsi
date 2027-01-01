@@ -1,5 +1,5 @@
 Unicode true
-RequestExecutionLevel user
+RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 !include "MUI2.nsh"
@@ -7,18 +7,18 @@ SetCompressorDictSize 32
 !include "x64.nsh"
 Name "Dare"
 OutFile "${WORK}\Release\Dare-Setup-x64.exe"
-InstallDir "$LOCALAPPDATA\Programs\Dare"
+InstallDir "$PROGRAMFILES64\Dare"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DareModular"
-Var PreviousDir
+
 !include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка Dare для Windows x64"
-!define MUI_WELCOMEPAGE_TEXT "Выберите папку для установки Dare. Права администратора не нужны.$\r$\n$\r$\nПеред обновлением закройте Dare через трей. Настройки и модули сохранятся.$\r$\n$\r$\nMihomo и Tor встроены в Dare. Tor, WARP и проверку YouTube можно настроить при первом запуске."
+!define MUI_WELCOMEPAGE_TEXT "Выберите папку для установки Dare. Для установки Windows запросит права администратора.$\r$\n$\r$\nПеред обновлением закройте Dare через трей. Настройки и модули сохранятся.$\r$\n$\r$\nMihomo и Tor встроены в Dare. Tor, WARP и проверку YouTube можно настроить при первом запуске."
 !insertmacro MUI_PAGE_WELCOME
 Page custom FolderPage CheckFolder
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Dare.exe"
+!define MUI_FINISHPAGE_TEXT "Откройте Dare из меню «Пуск». Настройки и обновления хранятся отдельно для каждого пользователя."
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Создать ярлык на рабочем столе"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
@@ -29,6 +29,8 @@ Page custom FolderPage CheckFolder
 !insertmacro MUI_LANGUAGE "Russian"
 
 Function .onInit
+  SetRegView 64
+  SetShellVarContext all
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Требуется 64-разрядная Windows." /SD IDOK
     Abort
@@ -61,27 +63,8 @@ Function FolderPage
   Pop $FolderPreview
   ${NSD_OnChange} $FolderInput RefreshPath
   ${NSD_OnChange} $FolderName RefreshPath
-  ReadRegStr $PreviousDir HKCU "${KEY}" "InstallLocation"
-  StrCmp $PreviousDir "" show
-  IfFileExists "$PreviousDir\Dare.exe" 0 show
-  IfFileExists "$PreviousDir\Uninstall.exe" 0 show
-  IfFileExists "$PreviousDir\portable.flag" show 0
-  ReadRegStr $0 HKCU "${KEY}" "DisplayIcon"
-  StrCmp $0 "$PreviousDir\Dare.exe" 0 show
-  ${NSD_CreateButton} 0 130u 100% 16u "Обновить в прежней папке"
-  Pop $0
-  ${NSD_OnClick} $0 UsePrevious
-  show:
   Call ShowPath
   nsDialogs::Show
-FunctionEnd
-
-Function UsePrevious
-  Pop $0
-  ${GetParent} "$PreviousDir" $5
-  ${GetFileName} "$PreviousDir" $6
-  ${NSD_SetText} $FolderInput "$5"
-  ${NSD_SetText} $FolderName "$6"
 FunctionEnd
 
 Function RefreshPath
@@ -178,13 +161,15 @@ Function CheckFolder
 FunctionEnd
 
 Function ValidateFolder
+  ; Do not install elevated binaries over a user-controlled portable tree.
   StrCpy $0 $INSTDIR 2 1
   StrCmp $0 ":\" 0 reject
   StrLen $0 $INSTDIR
   IntCmp $0 3 reject reject +1
   IfFileExists "$INSTDIR\portable.flag" reject 0
   IfFileExists "$INSTDIR\Uninstall.exe" 0 newfolder
-  ReadRegStr $0 HKCU "${KEY}" "DisplayIcon"
+  IfFileExists "$INSTDIR\machine.flag" 0 reject
+  ReadRegStr $0 HKLM "${KEY}" "DisplayIcon"
   StrCmp $0 "$INSTDIR\Dare.exe" good reject
   newfolder:
   ClearErrors
@@ -257,41 +242,35 @@ Section
   !insertmacro checkClosed
   SetOutPath "$INSTDIR"
   File /r "${WORK}\Dare\*"
-  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${KEY}" "Packages" "$EXEDIR\Modules"
-  FileOpen $0 "$INSTDIR\first.launch" w
+  WriteRegStr HKLM "${KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${KEY}" "Packages" "$EXEDIR\Modules"
+  FileOpen $0 "$INSTDIR\machine.flag" w
   FileClose $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare Modular.lnk"
   !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare.lnk"
   IfFileExists "$SMPROGRAMS\Dare.lnk" +2 0
   CreateShortcut "$SMPROGRAMS\Dare.lnk" "$INSTDIR\Dare.exe"
-  WriteRegStr HKCU "${KEY}" "DisplayName" "Dare"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.7.0-beta.5"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Dare.exe"
-  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  WriteRegStr HKLM "${KEY}" "DisplayName" "Dare"
+  WriteRegStr HKLM "${KEY}" "DisplayVersion" "0.7.0-beta.6"
+  WriteRegStr HKLM "${KEY}" "DisplayIcon" "$INSTDIR\Dare.exe"
+  WriteRegStr HKLM "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKLM "${KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${KEY}" "NoRepair" 1
 SectionEnd
 
 Section "Uninstall"
+  SetRegView 64
+  SetShellVarContext all
   !insertmacro checkClosed
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "DareQuick"
-  StrCmp $0 '"$INSTDIR\Dare.exe" --login' 0 +2
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "DareQuick"
-  ReadRegStr $9 HKCU "${KEY}" "InstallLocation"
+  ReadRegStr $9 HKLM "${KEY}" "InstallLocation"
   StrCmp $9 "$INSTDIR" 0 filesOnly
   !insertmacro RemoveOwnedLink "$DESKTOP\Dare.lnk"
   !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare.lnk"
-  DeleteRegKey HKCU "${KEY}"
+  DeleteRegKey HKLM "${KEY}"
   filesOnly:
-  Delete "$INSTDIR\first.launch"
+  Delete "$INSTDIR\machine.flag"
   !include "${WORK}\remove.nsh"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  StrCmp $9 "$INSTDIR" 0 done
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Удалить текущий профиль Dare вместе с настройками? Это действие нельзя отменить. Резервные копии сохранятся." /SD IDNO IDNO done
-  RMDir /r "$LOCALAPPDATA\Dare Modular\Dare"
-  RMDir "$LOCALAPPDATA\Dare Modular"
-  done:
 SectionEnd

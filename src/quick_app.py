@@ -260,7 +260,10 @@ class Backend(QObject):
             self.tunnel = Session()
             from win_discord import Binding
             self.discord = Binding(LOCAL_APPS)
-            self.syncDiscord()
+            if self.discord.file.exists():
+                self.syncDiscord()
+            else:
+                QTimer.singleShot(1500, self.syncDiscord)
             self.discordTimer = QTimer(self, interval=30000)
             self.discordTimer.timeout.connect(self.syncDiscord)
             if self.discord.file.exists():
@@ -618,6 +621,10 @@ class Backend(QObject):
                 self.configChanged.emit()
                 return
         ok = self.update(**{k: v})
+        if ok and k == "login":
+            from quick_shell import fast_login
+            if fast_login(v) is False and v:
+                self.notice.emit("Включён обычный автозапуск. Планировщик Windows недоступен.")
         if not ok and k == "login":
             from quick_shell import restore_login
             try:
@@ -1702,7 +1709,7 @@ class Backend(QObject):
             detail = "Выберите канал связи"
         if phase == "error":
             detail = {
-                "port": "Порт занят. Измените его в настройках.",
+                "port": "Порт занят" + (f" · {s['blocked_port']}" if s.get("blocked_port") else "") + ". Проверьте другие копии Dare или измените порт.",
                 "empty": "Выберите канал связи",
                 "controller": "Нет ответа от Mihomo",
                 "component": "Сетевой процесс завершился",
@@ -1864,6 +1871,9 @@ def main():
             return 1
         if lock is None:
             return 0
+    if installed and not startup and os.name == "nt":
+        from quick_shell import migrate_login
+        migrate_login()
     if startup:
         if os.name == "nt":
             from quick_shell import login_allowed
@@ -1895,6 +1905,11 @@ def main():
     backend.updates = updates
     app.aboutToQuit.connect(updates.pause)
     app.aboutToQuit.connect(backend.modules.close)
+    # Start the network before QML construction, once locks and profile checks have passed.
+    app.aboutToQuit.connect(backend.shutdown)
+    if startup and not (STATE/"setup.pending").exists() and load()["login_connect"]:
+        backend.early_connect = True
+        backend.toggle()
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", backend)
     engine.rootContext().setContextProperty("modules", backend.modules)
@@ -1902,8 +1917,8 @@ def main():
     engine.rootContext().setContextProperty("firstRun", (STATE/"setup.pending").exists())
     engine.load(QUrl.fromLocalFile(str(ROOT / "quick/Main.qml")))
     if not engine.rootObjects() or not isinstance(engine.rootObjects()[0], QQuickWindow):
+        backend.shutdown()
         return 2
-    app.aboutToQuit.connect(backend.shutdown)
     if os.name == "nt":
         from quick_shell import Shell
 

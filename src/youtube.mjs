@@ -20,7 +20,7 @@ const directory = await mkdtemp(resolve(diagnostic ? process.env.TMPDIR : resolv
 if (diagnostic && !windows) process.chdir(directory)
 const socketDir = diagnostic && !windows ? '/proc/'+process.pid+'/cwd' : directory
 const proxy = port ? [`--proxy-server=http://127.0.0.1:${port}`, '--disable-quic'] : []
-const browser = spawn(windows ? resolve(root,'player/chrome-headless-shell.exe') : 'chromium', [
+const browser = spawn(windows ? resolve(process.execPath,'../chrome-headless-shell.exe') : 'chromium', [
   '--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
   '--disable-component-update', '--disable-sync', '--disable-extensions', '--mute-audio',
   '--autoplay-policy=no-user-gesture-required', '--window-size=1920,1080',

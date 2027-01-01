@@ -1,6 +1,8 @@
 """Unprivileged window activation, user logon and Windows notification area."""
 
 import hashlib
+from pathlib import Path
+import subprocess
 import os
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -30,7 +32,8 @@ LOGIN_NAME = "DareQuick"
 
 
 def login_command():
-    return f'"{ROOT.parent / "Dare.exe"}" --login'
+    from win_install import launcher
+    return f'"{launcher(ROOT)}" --login'
 
 
 def read_login_value(path):
@@ -59,7 +62,42 @@ def login_state():
 
 def login_allowed(c):
     state = login_state()
-    return state == "enabled" or (state in ("other", "unknown") and c["login"])
+    return state == "enabled" or (state == "unknown" and c["login"])
+
+
+def fast_login(enable):
+    from win_install import launcher
+    exe = launcher(ROOT)
+    if not (exe.parent/'machine.flag').is_file():
+        return
+    ps = Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    try:
+        subprocess.run([ps, '-NoProfile', '-NonInteractive', '-File', ROOT/'login_task.ps1',
+                        '-Launcher', exe, '-Mode', 'Enable' if enable else 'Disable'],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=10, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        # HKCU Run remains the fallback even on systems with scripting disabled.
+        return False
+    return True
+
+
+def migrate_login():
+    # Only transfer a previously enabled installed Dare, never a portable copy.
+    if not (ROOT.parent/'machine.flag').is_file() or login_state()!='other':
+        return
+    try:
+        previous = read_login_value(RUN_KEY)
+        if not isinstance(previous,str) or not previous.lower().endswith('\\dare.exe" --login'):
+            return
+        old = Path(previous.split('"')[1]).parent
+        if (old/'portable.flag').exists() or not (old/'Uninstall.exe').is_file():
+            return
+        if load()['login'] and read_login_value(RUN_KEY)==previous:
+            set_login(True)
+            fast_login(True)
+    except (OSError, ValueError, IndexError):
+        pass
 
 
 def set_login(enable):
@@ -117,7 +155,7 @@ class Shell:
         if not self.login_server.listen(PIPE + "-login"):
             raise OSError("Cannot start Dare login pipe")
         self.login_server.newConnection.connect(self.receive_login)
-        self.login_handled = False
+        self.login_handled = getattr(backend, "early_connect", False)
         self.tray = QSystemTrayIcon(self.app.windowIcon(), self.app)
         self.menu = QMenu()
         self.menu.addAction("Показать окно", self.show)
@@ -125,6 +163,7 @@ class Shell:
         self.menu.addSeparator()
         self.connect_action = self.menu.addAction("Подключить", backend.toggle)
         self.tun_active = False
+        self.port_warning = False
         self.tun_action = self.menu.addAction("Выключить TUN", self.disconnect_tun)
         self.menu.addAction("Проверить", backend.check)
         self.menu.addAction("Диагностика", self.diagnostics)
@@ -185,6 +224,12 @@ class Shell:
     def update(self):
         net = self.backend.network
         state = net["tunnel"]["state"]
+        if net["phase"] == "error" and net["detail"].startswith("Порт занят"):
+            if not self.port_warning and self.tray.isVisible() and not self.window.isVisible():
+                self.tray.showMessage("Dare", net["detail"], QSystemTrayIcon.Warning, 8000)
+                self.port_warning = True
+        elif net["phase"] in ("online", "off"):
+            self.port_warning = False
         if self.tun_active and state != "active":
             warning = "TUN отключается. Приложения могут выходить в сеть напрямую."
             if self.window.isVisible() and self.window.windowState() != Qt.WindowMinimized:

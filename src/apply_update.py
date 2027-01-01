@@ -158,8 +158,11 @@ def main():
         install(work.parent,work)
     except Exception:
         (work/'failed').touch()
-        if (work.parent/'Dare.exe').is_file():
-            subprocess.Popen([work.parent/'Dare.exe'],cwd=work.parent)
+        app=work.parent
+        if not (app/'Dare.exe').is_file() and (app/'base.path').is_file():
+            app=Path((app/'base.path').read_text('utf8'))
+        if (app/'Dare.exe').is_file():
+            subprocess.Popen([app/'Dare.exe'],cwd=app)
         return 1
     (work/'finished').touch()
     return 0

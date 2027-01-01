@@ -242,15 +242,20 @@ def accept(slot, raw, *, retry_ports=False, expected=None):
     return 'Профиль сохранён после проверки TCP и UDP'
 
 
+def player_node():
+    from win_modules import module_root
+    return module_root('player')/'player/node.exe'
+
+
 def youtube_video(port):
     windows = os.name == 'nt'
     if windows:
         from win_player import prepare, PlayerError
         try:
-            prepare(ROOT)
+            prepare(ROOT, player_node().parent)
         except PlayerError as exc:
             return 'limited', str(exc)
-    node = ROOT/'player/node.exe' if windows else 'node'
+    node = player_node() if windows else 'node'
     if not windows and not all(shutil.which(v) for v in ('chromium','node')):
         raise Problem('Для проверки видео установите chromium и nodejs.')
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
@@ -354,7 +359,7 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
             'Telegram Web':lambda:curl_check(proxy,'https://web.telegram.org/',200),
             'YouTube HTTPS':lambda:curl_check(proxy,'https://www.youtube.com/generate_204',204),
             'ChatGPT HTTPS':lambda:curl_check(proxy,'https://chatgpt.com/',200)}
-    if service in ('YouTube','Все') and (os.name!='nt' or (ROOT/'player/node.exe').is_file()):
+    if service in ('YouTube','Все') and (os.name!='nt' or player_node().is_file()):
         jobs['YouTube видео'] = lambda:youtube_video(port)
     if service == 'OpenAI':
         jobs = {k:v for k,v in jobs.items() if k.startswith(('ChatGPT','OpenAI'))}

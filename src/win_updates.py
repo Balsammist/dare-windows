@@ -13,7 +13,8 @@ from apply_update import WORK
 import update_client as api
 
 ROOT=Path(__file__).resolve().parent
-APP=ROOT.parent
+from win_install import writable_app
+APP=writable_app(ROOT,STATE)
 CACHE=STATE/'update-cache'
 PREFS='updates.json'
 INTERVAL=30*60
@@ -24,6 +25,11 @@ def safe_dir(path):
 
 
 def prepare(info,archive,player,env):
+    APP.mkdir(parents=True,exist_ok=True)
+    if not safe_dir(APP):
+        raise OSError('linked update directory')
+    if APP!=ROOT.parent:
+        (APP/'base.path').write_text(str(ROOT.parent),encoding='utf8')
     work=APP/WORK
     if work.exists() or not safe_dir(work):
         raise OSError('previous transaction')
@@ -253,12 +259,13 @@ class Updates(QObject):
             return
         self.phase='loading'
         info=self.info
-        if (ROOT/'player').exists():
+        if (APP/'runtime/player').exists():
             info['playerChanged']=json.loads((ROOT/'modules.json').read_text('utf8'))['player']['hash']!=info['player']
         source=self.parent().modules.source
         self.show('Подготовка загрузки…')
         def work():
-            if shutil.disk_usage(APP).free<info['size']+350*1024**2+2*info['playerSize']*int((ROOT/'player').exists()):
+            APP.mkdir(parents=True,exist_ok=True)
+            if shutil.disk_usage(APP).free<info['size']+350*1024**2+2*info['playerSize']*int((APP/'runtime/player').exists()):
                 raise OSError('space')
             archive=api.download(info,CACHE,port,lambda p:self.progress.emit(f'Dare · {p}%'),self.cancel)
             player=None

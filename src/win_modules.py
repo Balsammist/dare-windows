@@ -34,7 +34,16 @@ def verified_package(archive, spec, online):
             yield package
 
 
+def module_root(key):
+    if key=='player' and (ROOT.parent/'machine.flag').is_file():
+        from model import STATE
+        from win_install import writable_app
+        return writable_app(ROOT,STATE)/'runtime'
+    return ROOT
+
+
 def present(key):
+    ROOT = module_root(key)
     if key == 'mihomo':
         return (ROOT/'mihomo.exe').is_file()
     entry = CAT[key]
@@ -60,6 +69,8 @@ def publish_folder(staged, target, pause):
 
 
 def install(key, source, status, pause, port=None, connecting=False):
+    ROOT = module_root(key)
+    ROOT.mkdir(parents=True,exist_ok=True)
     spec = CAT[key]
     filename = spec['name']
     archive = source if isinstance(source, Path) else ROOT.parent / filename
@@ -75,7 +86,7 @@ def install(key, source, status, pause, port=None, connecting=False):
         else:
             import winreg
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE if ROOT != Path(__file__).resolve().parent else winreg.HKEY_CURRENT_USER,
                         r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DareModular") as reg:
                     folder = Path(winreg.QueryValueEx(reg, "Packages")[0])
                     if folder.is_absolute() and not str(folder).startswith("\\"):
@@ -152,7 +163,7 @@ class Modules(QObject):
         self.pause = Gate()
         self.paused = False
         self.messages = {k:'Продолжить загрузку' for k,v in CAT.items()
-                         if (ROOT/(v['name']+'.part')).is_file() and not present(k)}
+                         if (module_root(k)/(v['name']+'.part')).is_file() and not present(k)}
         self.update.connect(self.report)
         self.job = None
 
@@ -281,7 +292,7 @@ class Modules(QObject):
             if self.discard and result!='Установлен':
                 try:
                     if not isinstance(source,Path):
-                        (ROOT/(CAT[key]['name']+'.part')).unlink(missing_ok=True)
+                        (module_root(key)/(CAT[key]['name']+'.part')).unlink(missing_ok=True)
                     result=''
                 except OSError:
                     result='Загрузка отменена. Не удалось удалить временный файл.'

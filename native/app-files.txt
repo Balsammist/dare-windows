@@ -19,6 +19,8 @@ onion.svg
 player.json
 portable_profile.py
 preview.py
+win_install.py
+login_task.ps1
 probe.py
 quick/Existing.qml
 quick/Main.qml

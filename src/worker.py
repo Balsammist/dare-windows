@@ -810,7 +810,7 @@ def _run_sessions(lease):
                 code = 'port'
             if code not in ('port','empty','core','controller','stalled','component'):
                 code = 'config'
-            save(STATE/'status.json',dict(phase='error', error=code, retry=int(time.time())+pause))
+            save(STATE/'status.json',dict(phase='error', error=code, blocked_port=getattr(error,'port',None), retry=int(time.time())+pause))
             wake.wait(pause)
             wake.clear()
             pause = min(30, pause*2)

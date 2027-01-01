@@ -252,7 +252,7 @@ Section
   IfFileExists "$SMPROGRAMS\Dare (Windows x64).lnk" +2 0
   CreateShortcut "$SMPROGRAMS\Dare (Windows x64).lnk" "$INSTDIR\Dare.exe"
   WriteRegStr HKLM "${KEY}" "DisplayName" "Dare"
-  WriteRegStr HKLM "${KEY}" "DisplayVersion" "0.7.0-beta.10"
+  WriteRegStr HKLM "${KEY}" "DisplayVersion" "0.7.0"
   WriteRegStr HKLM "${KEY}" "DisplayIcon" "$INSTDIR\Dare.exe"
   WriteRegStr HKLM "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "${KEY}" "NoModify" 1

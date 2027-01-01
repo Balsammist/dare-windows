@@ -142,12 +142,21 @@ def exercise(shell):
     assert q.load()['login_connect'] and not q.load()['login']
     from PySide6.QtCore import QPointF
     assert find('settingsBuiltInTor').property('checked') and not find('settingsBuiltInTor').isEnabled()
-    import socket
-    with socket.socket() as tor, socket.socket() as warp:
-        tor.bind(('127.0.0.1',0))
-        warp.bind(('127.0.0.1',0))
-        args = (str(q.load()['port']),str(tor.getsockname()[1]),str(warp.getsockname()[1]))
-    assert backend.ports(*args,True,True)
+    # The OS can assign a free TCP port that is occupied by a UDP socket.
+    current = q.load()
+    for tor_port in range(31000,31200,2):
+        probe = dict(current, tor_listener=True, warp_listener=True,
+                     tor_port=tor_port, warp_port=tor_port+1)
+        try:
+            worker.free_ports(probe, exclude=worker.reserved_ports(current))
+        except OSError:
+            continue
+        break
+    else:
+        raise AssertionError("No free TCP/UDP listener pair")
+    messages=[]
+    backend.notice.connect(messages.append)
+    assert backend.ports(str(current['port']),str(tor_port),str(tor_port+1),True,True),messages
     yield
     assert all(backend.visible['listeners'])
     for size in [(1064,742),(600,540)]:

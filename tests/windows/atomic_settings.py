@@ -35,7 +35,7 @@ q.save(settings, cfg)
 old = settings.read_bytes()
 assert old.startswith(PREFIX) and private not in old
 before = set(q.STATE.iterdir())
-env = dict(os.environ, LOCALAPPDATA=os.environ["TEMP"], DARE_ATOMIC_STATE=str(q.STATE))
+env = dict(os.environ, DARE_ATOMIC_STATE=str(q.STATE))
 writer = subprocess.run([sys.executable, "-B", "-X", "utf8", __file__, "--isolated-writer"],
                         env=env, creationflags=subprocess.CREATE_NO_WINDOW, timeout=20)
 assert writer.returncode == 73 and settings.read_bytes() == old and q.load() == cfg

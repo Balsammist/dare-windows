@@ -16,7 +16,7 @@ def expect(msg='',**kw):
     else:raise AssertionError()
 for error in ('curl exit 28','curl exit 6','curl exit 35','HTTP 429'):
     with patch('register_warp.new_device',side_effect=RuntimeError('WARP POST failed with '+error)) as new:
-        expect('Профиль не получен')
+        expect('Не удалось создать профиль WARP напрямую')
         assert new.call_count==1
 key=base64.b64encode(bytes(32))
 with patch('register_warp.new_device',return_value=(key,{'id':'fixture','token':'fake','config':{}})) as new, patch('register_warp.request',side_effect=RuntimeError('curl exit 28')):
@@ -33,7 +33,7 @@ with patch('register_warp.new_device',side_effect=RuntimeError('curl exit 28')) 
     assert not new.called
     candidate=next(folder.glob('*/candidate.conf'))
     os.utime(candidate,(time.time()-3610,)*2)
-    expect('Профиль не получен')
+    expect('Не удалось создать профиль WARP напрямую')
     assert new.called
 print('WARP POST timeout DNS TLS 429, PATCH resume, 60 min after save and expiry OK')
 

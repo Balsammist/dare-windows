@@ -2110,17 +2110,17 @@ ApplicationWindow {
         readonly property string port:String(app.cfg.ports[index])
         readonly property string host:"127.0.0.1:"+port
         ColumnLayout {
-            anchors.fill:parent;spacing:12
+            anchors.fill:parent;spacing:app.height<540?6:12
             Heading {text:app.portNames[proxyHelp.index];font.pixelSize:22}
             Note {text:["Dare выберет маршрут по вашим правилам.","Через этот порт работает только Tor. Он поддерживает TCP.","Трафик этого приложения пойдёт только через WARP."][proxyHelp.index]}
-            Note {text:"1. Подключите Dare и оставьте его открытым.\n2. В настройках нужного приложения откройте «Прокси» и выберите HTTP или SOCKS5.\n3. Введите адрес и порт. Логин и пароль оставьте пустыми."}
+            Note {text:"Подключите Dare. В другом приложении выберите прокси HTTP или SOCKS5. Введите адрес и порт без логина и пароля."}
             Tile {text:"127.0.0.1";detail:"Адрес на этом компьютере";endSymbol:"\ue14d";onClicked:app.copy(text)}
             Tile {text:proxyHelp.port;detail:"Порт";endSymbol:"\ue14d";onClicked:app.copy(text)}
-            Note {text:"Для TUN в Throne выберите SOCKS5 и исключите из захвата процессы Dare. Оставьте TUN Dare выключенным. Не направляйте Tor обратно в этот же прокси."}
+            Note {text:"Скопируйте ссылку или откройте инструкцию для Throne."}
             Flow {
                 Layout.fillWidth:true;spacing:8
                 ActionButton {text:"HTTP";onClicked:app.copy("http://"+proxyHelp.host)}
-                ActionButton {text:"Для Throne";onClicked:{proxyHelp.close();throneHelp.open()}}
+                ActionButton {objectName:"throneHint";text:"Для Throne";onClicked:{proxyHelp.close();throneHelp.open()}}
                 ActionButton {text:"SOCKS5";onClicked:app.copy("socks5://"+proxyHelp.host)}
                 ActionButton {text:"Готово";kind:"filled";onClicked:proxyHelp.close()}
             }
@@ -2128,17 +2128,17 @@ ApplicationWindow {
     }
 
     Sheet {
-        id:throneHelp
+        id:throneHelp;objectName:"throneHelp"
         readonly property string processes:"mihomo.exe\ntor.exe\nlyrebird.exe\nconjure-client.exe"
         ColumnLayout {
-            anchors.fill:parent;spacing:10
+            anchors.fill:parent;spacing:app.height<540?6:10
             Heading {text:"TUN в Throne";font.pixelSize:22}
-            Note {text:"Укажите SOCKS5 "+proxyHelp.host+" в Throne. Выключите TUN Dare. В правилах Throne перед общим маршрутом отправьте эти процессы напрямую (Direct)."}
+            Note {text:"Выключите TUN Dare. В Throne задайте SOCKS5 "+proxyHelp.host+". Перед общим правилом добавьте Direct для этих процессов. Не направляйте Tor обратно в Throne."}
             Note {text:throneHelp.processes}
             Note {text:"Исключения по имени затрагивают и другие копии этих программ. Если доступен выбор пути, укажите файлы из папки Dare."}
             Note {text:"Для обратной схемы выключите TUN Throne. TUN Dare уже исключает ThroneCore и sing-box."}
             RowLayout {
-                ActionButton {text:"Скопировать имена";onClicked:app.copy(throneHelp.processes)}
+                ActionButton {objectName:"copyThrone";text:"Скопировать имена";onClicked:app.copy(throneHelp.processes)}
                 ActionButton {text:"Готово";kind:"filled";onClicked:throneHelp.close()}
             }
         }

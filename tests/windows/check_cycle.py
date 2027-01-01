@@ -143,6 +143,15 @@ def exercise(shell):
     w.resize(620,480)
     yield
     capture('smallPort')
+    def inside(name):
+        button=find(name)
+        pos=button.mapToScene(QPointF())
+        assert 0 <= pos.y() and pos.y()+button.height() <= w.height()-24, name
+    inside('throneHint')
+    click('throneHint')
+    yield
+    inside('copyThrone')
+    capture('throneHelp')
     print('Tor offline, setup autoconnect, registration retry through Tor, home/settings ports OK')
 
 def setup(self,*args):

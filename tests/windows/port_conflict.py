@@ -80,3 +80,21 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
             backend.shutdown()
             wait_until(lambda: backend.runner is None)
         assert not (q.STATE / "routing.json").exists()
+
+# No use of real excluded ranges or changes to the Windows TCP/IP stack.
+from unittest.mock import patch
+
+def deny(*args):
+    exc=PermissionError(13, "bind refused")
+    exc.port=24930
+    exc.winerror=10013
+    worker.stop.set()
+    raise exc
+
+with patch.object(worker,"session",side_effect=deny):
+    worker.stop.clear()
+    worker.wake.set()
+    worker.run_sessions()
+    status=worker.snapshot("status.json")
+    assert status["error"]=="port" and status["blocked_port"]==24930
+print("Windows reserved or exclusive bind diagnosed with port number")

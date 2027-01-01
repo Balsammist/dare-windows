@@ -773,8 +773,11 @@ def session(cfg, lease=None):
             # the previous selection until this round finishes as usual.
             retry_tor = os.name=='nt' and tor and recovery.online and not slot
             while pending and not stop.is_set():
-                if wake.is_set() and reload_rules(cfg,data,control,old):
+                if wake.is_set():
+                    # A second edit arriving during PUT must remain signalled.
                     wake.clear()
+                    if not reload_rules(cfg,data,control,old):
+                        wake.set()
                 for key, job in list(pending.items()):
                     if job.done():
                         result = job.result()
@@ -929,7 +932,10 @@ def _run_sessions(lease):
             if lease is not None:
                 lease.close()
             code = str(error) if type(error) is RuntimeError else 'config'
-            if isinstance(error, OSError) and (error.errno == 98 or getattr(error,'winerror',None)==10048):
+            # free_ports annotates only bind() failures. An exclusive or reserved
+            # Windows port can also yield WSAEACCES instead of WSAEADDRINUSE.
+            if isinstance(error, OSError) and (getattr(error,'port',None) is not None
+                    or error.errno == 98 or getattr(error,'winerror',None)==10048):
                 code = 'port'
             if code not in ('port','empty','core','controller','stalled','component'):
                 code = 'config'

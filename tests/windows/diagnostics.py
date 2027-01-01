@@ -67,7 +67,11 @@ for invalid in (headers[:-2], headers.replace(b"Upgrade:", b"Other:"),
 
 with patch.object(actions, "youtube_video", side_effect=TimeoutError("private path")), \
         patch.object(actions, "curl_check", return_value="HTTP 204"):
-    statuses, text = check("YouTube")
+    with patch.object(actions, "player_node") as player:
+        player.return_value.is_file.return_value=False
+        assert check("YouTube")[0] == {"YouTube HTTPS":"ok"}
+        player.return_value.is_file.return_value=True
+        statuses, text = check("YouTube")
     assert statuses == {"YouTube HTTPS": "ok", "YouTube видео": "failed"}
     assert "private" not in text
 

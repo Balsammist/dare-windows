@@ -1743,7 +1743,7 @@ class Backend(QObject):
             detail = "Выберите канал связи"
         if phase == "error":
             detail = {
-                "port": "Порт занят" + (f" · {s['blocked_port']}" if s.get("blocked_port") else "") + ". Проверьте другие копии Dare или измените порт.",
+                "port": "Порт занят" + (f" · {s['blocked_port']}" if s.get("blocked_port") else "") + ". Проверьте другие копии Dare и резервирование портов Windows или измените порт.",
                 "empty": "Выберите канал связи",
                 "controller": "Нет ответа от Mihomo",
                 "component": "Сетевой процесс завершился",

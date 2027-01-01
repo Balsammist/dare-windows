@@ -163,12 +163,16 @@ print("D05 unavailable proxy blocks launch, updater and Chromium use the same po
 moved = home / "Другой диск" / "Discord Stable"
 moved.parent.mkdir()
 client.root.rename(moved)
+script = """
+$ErrorActionPreference='Stop'
+$folder=(New-Object -ComObject Shell.Application).Namespace([IO.Path]::GetDirectoryName($env:LINK))
+$l=$folder.ParseName([IO.Path]::GetFileName($env:LINK)).GetLink
+$l.Path=$env:EXE
+$l.Save()
+"""
 subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script], check=True,
                env=dict(os.environ, LINK=str(links["start"]), EXE=str(moved/"Discord.exe")))
 links["pinned"].unlink()
-subprocess.run([shell,"-NoProfile","-NonInteractive","-Command",
-    "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); [Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Output ($l.TargetPath+' / '+$l.Arguments+' / '+$env:EXE)"],
-    env=dict(os.environ, LINK=str(links["start"]), EXE=str(moved/"Discord.exe")))
 stock = links["start"].read_bytes()
 client.select(moved / "app-1.0.11")
 client.apply(old)

@@ -78,11 +78,14 @@ def configure_link(data, root):
     # into PowerShell source. Accept the standard Discord updater only.
     script = r"""
 $ErrorActionPreference='Stop'
-$link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DARE_LINK)
-if ($link.TargetPath -notin @("$env:DARE_CLIENT\Discord.exe","$env:DARE_CLIENT\Update.exe") -or
+# Shell.Application uses Unicode even when the system ANSI code page cannot represent the path.
+$folder=(New-Object -ComObject Shell.Application).Namespace([IO.Path]::GetDirectoryName($env:DARE_LINK))
+$link=$folder.ParseName([IO.Path]::GetFileName($env:DARE_LINK)).GetLink
+if ($link.Path -notin @("$env:DARE_CLIENT\Discord.exe","$env:DARE_CLIENT\Update.exe") -or
     $link.Arguments -notmatch '^\s*--processStart\s+"?Discord\.exe"?\s*$') {exit 3}
-if (!$link.IconLocation -or $link.IconLocation -eq ',0') { $link.IconLocation=$link.TargetPath+',0' }
-$link.TargetPath=$env:DARE_PY
+$icon=''
+if ($link.GetIconLocation([ref]$icon) -eq 0 -and !$icon) { $link.SetIconLocation($link.Path,0) }
+$link.Path=$env:DARE_PY
 $link.Arguments='-I -B "'+$env:DARE_LAUNCH+'" "'+$env:DARE_CLIENT+'"'
 $link.Save()
 """

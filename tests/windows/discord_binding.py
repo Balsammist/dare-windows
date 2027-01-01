@@ -158,3 +158,21 @@ with patch.object(launch_discord,"check_proxy"), patch.object(subprocess,"Popen"
     assert spawn.call_args.kwargs["env"]["HTTPS_PROXY"] == f"http://127.0.0.1:{old}"
     assert f"--proxy-server=socks5://127.0.0.1:{old}" in spawn.call_args.args[0][-1]
 print("D05 unavailable proxy blocks launch, updater and Chromium use the same port")
+
+# Move the installation, rewrite its stock link and exercise the real shell.
+moved = home / "Другой диск" / "Discord Stable"
+moved.parent.mkdir()
+client.root.rename(moved)
+subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script], check=True,
+               env=dict(os.environ, LINK=str(links["start"]), EXE=str(moved/"Discord.exe")))
+links["pinned"].unlink()
+stock = links["start"].read_bytes()
+client.select(moved / "app-1.0.11")
+client.apply(old)
+assert str(moved).encode("utf-16le") in links["start"].read_bytes()
+with patch.object(d, "shortcuts", return_value=links):
+    reopened = d.Binding(home)
+    assert reopened.root == moved
+    reopened.remove()
+assert links["start"].read_bytes() == stock
+print("Dare 0.6.1 custom Discord folder, shell arguments and rollback OK")

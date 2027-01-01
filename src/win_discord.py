@@ -20,6 +20,7 @@ BACKUP = "discord-binding.json"
 # SHA-256 of version.dll in hdrover/discord-drover release archives.
 # Used for display only. A filename alone does not identify a build.
 VERSIONS = {
+    "a0013511f5a3ec446942110733aa97cd7e3e05a064c3c2723948ab8fd9b1afef": "0.11",
     "e4a97ddbe0effe1431bf8fc9596a74d810a1d767e5a7b61b922b29882fab5824": "0.8",
     "4ec839f1ecb25e7befb3a52d6ce521b0ec946da860002efeb527def045bd31c8": "0.9",
     "8003609bbc0b66e47f0c1dac45366c702b1feb61ae8806b23105f5253d2e325e": "0.10",
@@ -65,14 +66,24 @@ def write(path, data):
             tmp.unlink(missing_ok=True)
 
 
-def configure_ini(data, port):
+def configure_ini(data, port, *, voice=False):
     entries = list(PROXY.finditer(data))
     sections = re.findall(rb"(?im)^\[([^\]]+)\]", data.removeprefix(b"\xef\xbb\xbf"))
     if (len(entries) != 1 or [s.lower() for s in sections] != [b"drover"]
             or not re.fullmatch(rb"(?i)(?:(?:http|socks5)://(?:127\.0\.0\.1|localhost):\d{1,5})?", entries[0][2])):
         raise Conflict("У Drover нестандартный прокси. Проверьте drover.ini.")
     start, end = entries[0].span(2)
-    return data[:start] + f"socks5://127.0.0.1:{port}".encode() + data[end:]
+    data = data[:start] + f"socks5://127.0.0.1:{port}".encode() + data[end:]
+    if not voice:
+        return data
+    entries = list(re.finditer(rb"(?im)^[ \t]*proxy-udp[ \t]*=[ \t]*([^\r\n]*)", data))
+    if not entries:
+        nl = b"\r\n" if b"\r\n" in data else b"\n"
+        return data + (b"" if data.endswith(b"\n") else nl) + b"proxy-udp = 1" + nl
+    if len(entries) != 1 or not re.fullmatch(rb"[01][ \t]*(?:[;#].*)?", entries[0][1]):
+        raise Conflict("Проверьте параметр proxy-udp в drover.ini.")
+    start = entries[0].start(1)
+    return data[:start] + b"1" + data[start+1:]
 
 
 class UnsupportedLink(Conflict):
@@ -228,6 +239,7 @@ class Binding:
             raise Conflict("Установка Discord ещё не завершена.")
         latest = max(apps, key=lambda p: tuple(map(int, p.name[4:].split("."))))
         ini = {}
+        self.voice_configs = set()
         mode = "Штатные ярлыки"
         for folder in [self.root, *apps]:
             if folder.is_symlink() or folder.is_junction():
@@ -237,9 +249,11 @@ class Binding:
             if path.is_file() and dll.is_file():
                 name = "root" if folder == self.root else folder.name
                 ini[name] = read(path)
+                stat = dll.stat()
+                tag = version(dll, stat.st_mtime_ns, stat.st_size)
+                if tag == "0.11":
+                    self.voice_configs.add(name)
                 if folder in (latest, self.root):
-                    stat = dll.stat()
-                    tag = version(dll, stat.st_mtime_ns, stat.st_size)
                     mode = "Drover " + (tag or "неизвестной версии")
             elif folder == latest and "root" in ini and dll.is_file() and not path.exists():
                 # Recent Drover installations share one root configuration.
@@ -335,7 +349,7 @@ class Binding:
                     del targets[key]
                     continue
             else:
-                new = configure_ini(raw, port)
+                new = configure_ini(raw, port, voice=key in self.voice_configs)
             rows[key] = dict(before=original, after=encode(new))
         if skipped:
             details = ". ".join(skipped)

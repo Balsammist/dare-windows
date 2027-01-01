@@ -275,7 +275,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.7.0-beta.7"
+    readonly property string versionLabel:"0.7.0-beta.8"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -1983,7 +1983,9 @@ ApplicationWindow {
                 Note {
                     visible:app.cfg.discord.available===true
                     text:(app.cfg.discord.bound && app.net.discordRoute?"Маршрут по правилам · "+app.net.discordRoute+". ":"")+
-                         "Общий прокси для чата и загрузок. Голосовой трафик UDP через Tor не проходит."
+                         (app.cfg.discord.voice
+                          ? (app.cfg.discord.bound ? "Голос и видео через UDP · "+app.net.discordUdp+"." : "При привязке голос и видео пойдут через WARP.")
+                          : "Для передачи голоса через Dare нужны Drover 0.11 и доступный UDP через WARP.")
                 }
                 RowLayout {
                     ActionButton {

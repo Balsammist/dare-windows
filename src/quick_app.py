@@ -550,6 +550,7 @@ class Backend(QObject):
             return
         from win_discord import Conflict
         bound = self.discord.file.exists()
+        voice = False
         try:
             port = load()["port"]
             with settings_lock():
@@ -561,16 +562,17 @@ class Backend(QObject):
             if bound:
                 detail = f"{mode} · SOCKS5 127.0.0.1:{port}. Запускайте Discord после подключения Dare."
             elif mode.startswith("Drover"):
-                detail = f"Найден {mode} (Tor Portable). Dare настроит прокси для мода и обновлятора. Прежние настройки и ярлыки можно вернуть."
+                detail = f"Найден {mode}. Dare настроит прокси для мода и обновлятора. Прежние настройки и ярлыки можно вернуть."
             else:
                 detail = "Открывайте Discord с привычного значка. Dare настроит прокси для приложения и обновлятора."
+            voice = mode == "Drover 0.11"
             if bound and self.discord.warning:
                 detail += " " + self.discord.warning
             available = True
         except Exception as exc:
             detail = str(exc) if isinstance(exc, Conflict) else "Не удалось проверить файлы Discord."
             available = False
-        info = dict(folder=str(self.discord.root), bound=bound, available=available, detail=detail)
+        info = dict(folder=str(self.discord.root), bound=bound, available=available, voice=voice, detail=detail)
         if info != self.discordInfo:
             self.discordInfo = info
             if hasattr(self, "visible"):
@@ -1804,6 +1806,7 @@ class Backend(QObject):
             ),
             checks=checks,
             services=services, servicePaths=service_paths,
+            discordUdp={"Primary":"основной WARP","Backup":"резервный WARP"}.get(s.get("routes",{}).get("UDP"),"нет доступного выхода"),
             discordRoute=next((v["path"] for v in services if v["label"] == "Discord"), ""),
             checked="Проверка в " + time.strftime("%H:%M:%S", time.localtime(at))
             if at

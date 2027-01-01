@@ -1336,7 +1336,7 @@ ApplicationWindow {
             Note {visible:app.cfg.profiles[registration.slot];text:"Текущий профиль заменится только после успешной проверки HTTPS и UDP."}
             Toggle {id:viaTor;objectName:"warpViaTor";visible:app.hasTor && app.cfg.tor;enabled:!registration.torRetry
                 text:"Регистрация через Tor";hint:checked?"Без перехода на прямое подключение":"Прямой запрос в Cloudflare"}
-            Note {text:viaTor.checked && !app.net.torMs?"Дождитесь подключения Tor.":"Tor используется только для регистрации. Dare проверит WARP отдельно. Следующая регистрация доступна через час."}
+            Note {text:viaTor.checked && !app.net.torMs?"Дождитесь подключения Tor.":"Tor используется только для регистрации. Dare проверит WARP отдельно. Следующая регистрация доступна через 5 минут после получения профиля."}
             RowLayout {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:registration.close()}

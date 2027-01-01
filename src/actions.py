@@ -538,11 +538,14 @@ def pending_activation():
         return device
 
 
+WARP_PROFILE_COOLDOWN = 5 * 60
+
+
 def registration_after():
     now = time.time()
     last = max((f.stat().st_mtime for f in (STATE/'devices').glob('*/candidate.conf')
                 if f.is_file()), default=0)
-    return last + 3600 if 0 <= now-last < 3600 else 0
+    return last + WARP_PROFILE_COOLDOWN if 0 <= now-last < WARP_PROFILE_COOLDOWN else 0
 
 
 def create_device(slot, consent=False, direct=True, via_tor=False, resume=False, fresh=False):

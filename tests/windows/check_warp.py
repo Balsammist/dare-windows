@@ -29,13 +29,13 @@ with patch('register_warp.request',return_value=data),patch('actions.accept',ret
     assert a.create_device('Primary',True,resume=True)
     assert not a.pending_activation()
 with patch('register_warp.new_device',side_effect=RuntimeError('curl exit 28')) as new:
-    expect('через 60 мин')
+    expect('через 5 мин')
     assert not new.called
     candidate=next(folder.glob('*/candidate.conf'))
-    os.utime(candidate,(time.time()-3610,)*2)
+    os.utime(candidate,(time.time()-310,)*2)
     expect('Не удалось создать профиль WARP напрямую')
     assert new.called
-print('WARP POST timeout DNS TLS 429, PATCH resume, 60 min after save and expiry OK')
+print('WARP POST timeout DNS TLS 429, PATCH resume, 5 min after save and expiry OK')
 
 
 # An explicitly selected Tor route must not retry directly, even on an old device.

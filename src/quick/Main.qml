@@ -256,7 +256,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.6.1"
+    readonly property string versionLabel:"0.6.2"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]

@@ -1,4 +1,4 @@
-# Сборка 0.6.1 для Windows x64
+# Сборка 0.6.2 для Windows x64
 
 В чистую папку распакуйте Dare-Portable-x64.zip из релиза v0.6.0 после сверки SHA256SUMS.txt. В PowerShell из корня репозитория выполните команду ниже. Путь build/base/Dare должен содержать Dare.exe. Для установщика укажите каталог NSIS с Bin/makensis.exe или опустите параметр --nsis, если нужен только Portable.
 

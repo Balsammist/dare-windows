@@ -543,6 +543,8 @@ class Backend(QObject):
                 detail = f"Найден {mode} (Tor Portable). Dare настроит прокси для мода и обновлятора. Прежние настройки и ярлыки можно вернуть."
             else:
                 detail = "Открывайте Discord с привычного значка. Dare настроит прокси для приложения и обновлятора."
+            if bound and self.discord.warning:
+                detail += " " + self.discord.warning
             available = True
         except Exception as exc:
             detail = str(exc) if isinstance(exc, Conflict) else "Не удалось проверить файлы Discord."
@@ -562,6 +564,7 @@ class Backend(QObject):
         try:
             with settings_lock():
                 if enabled:
+                    self.discord.skipped.clear()
                     self.discord.apply(load()["port"])
                 else:
                     self.discord.remove()

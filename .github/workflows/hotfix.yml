@@ -1,8 +1,8 @@
-name: Dare 0.6.1
+name: Dare 0.6.2
 on:
   push:
-    branches: [hotfix/0.6.1]
-    tags: [v0.6.1]
+    branches: [hotfix/0.6.2]
+    tags: [v0.6.2]
 permissions:
   contents: read
 jobs:
@@ -34,7 +34,7 @@ jobs:
           if ($LASTEXITCODE) {throw "Onboarding test"}
   release:
     needs: windows
-    if: github.ref == 'refs/tags/v0.6.1'
+    if: github.ref == 'refs/tags/v0.6.2'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -53,6 +53,6 @@ jobs:
           python -B build.py base/Dare out --nsis /usr
           cd out/Release
           sha256sum -c SHA256SUMS.txt
-          gh release create v0.6.1 --verify-tag --title 'Dare 0.6.1 для Windows x64' --notes 'WARP проверяет дополнительные адреса и порты при регистрации и импорте. Для созданного устройства нажмите «Повторить проверку». Discord Stable теперь ищется и в реестре. Папку можно выбрать в настройках. Исправлен запуск через ярлыки в установленной и Portable-версиях. Установщик без подписи Authenticode.' Dare-Portable-x64.zip Dare-Setup-x64.exe SHA256SUMS.txt
+          gh release create v0.6.2 --verify-tag --title 'Dare 0.6.2 для Windows x64' --notes 'Исправлена привязка прямых ярлыков Discord.exe, включая папки app-*. Устаревшие ярлыки другой установки пропускаются с предупреждением. Установщик без подписи Authenticode.' Dare-Portable-x64.zip Dare-Setup-x64.exe SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}

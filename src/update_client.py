@@ -12,8 +12,10 @@ from pathlib import Path
 
 from update_signature import verify
 
-VERSION = '0.7.0-beta.4'
+VERSION = '0.7.0-beta.5'
 REPO = 'https://api.github.com/repositories/1517067364'
+WEB = 'https://github.com/Balsammist/dare-windows'
+LIMITED = (403, 429)
 ZIP = 'Dare-Portable-x64.zip'
 MANIFEST = 'Dare-Windows-x64.json'
 ROOT = Path(__file__).resolve().parent
@@ -48,7 +50,8 @@ def request(url,port=None,offset=0,binary=False):
             raise ValueError('origin')
         req=urllib.request.Request(url,headers={
             'User-Agent':'Dare-Windows/'+VERSION,
-            'Accept':'application/octet-stream' if binary else 'application/vnd.github+json'})
+            'Accept':'application/octet-stream' if binary else (
+                'application/vnd.github+json' if parsed.hostname=='api.github.com' else '*/*')})
         if offset:
             req.add_header('Range',f'bytes={offset}-')
         handlers=[NoRedirect()]
@@ -110,14 +113,91 @@ def select(releases,preview,current):
     return max(choices,key=lambda entry:entry[0],default=None)
 
 
-def check(port,preview,current=VERSION):
+def web_asset(tag, name):
+    version(tag)
+    return f'{WEB}/releases/download/{tag}/{name}'
+
+
+def web_head(port):
+    # Git's ref advertisement is independent of the anonymous REST quota.
+    raw=read(WEB+'.git/info/refs?service=git-upload-pack',port,2*1024**2)
+    refs=re.findall(rb'(?m)^[0-9a-f]{4}([0-9a-f]{40}) refs/heads/dev$',raw)
+    if len(refs)!=1:
+        raise ValueError('dev ref')
+    return refs[0].decode('ascii')
+
+
+def preview_tag(port,current):
+    from xml.etree import ElementTree
+    raw=read(WEB+'/releases.atom',port,2*1024**2)
+    if b'<!DOCTYPE' in raw:
+        raise ValueError('feed')
+    try:
+        feed=ElementTree.fromstring(raw)
+    except ElementTree.ParseError as error:
+        raise ValueError('feed') from error
+    ns='{http://www.w3.org/2005/Atom}'
+    entries=feed.findall(ns+'entry')
+    prefix='tag:github.com,2008:Repository/'+REPO.rsplit('/',1)[1]+'/'
+    if not entries or any(not e.findtext(ns+'id','').startswith(prefix) for e in entries):
+        raise ValueError('repository')
+    candidates=[]
+    for entry in entries:
+        tag=entry.findtext(ns+'id')[len(prefix):]
+        try:
+            number=version(tag)
+        except ValueError:
+            continue
+        if number[3]!=3 and number>version(current):
+            candidates.append((number,tag))
+    return max(candidates)[1] if candidates else None
+
+
+def web_check(port,preview,current,head):
     if preview:
-        head=json.loads(read(REPO+'/git/ref/heads/dev',port,65536))['object']['sha']
-        if not re.fullmatch('[0-9a-f]{40}',head):
-            raise ValueError('commit')
+        head=head or web_head(port)
         if head==COMMIT:
             return None
-    releases=json.loads(read(REPO+'/releases?per_page=30',port,4*1024**2))
+        tag=preview_tag(port,current)
+        if not tag:
+            raise PendingBuild(head[:8])
+        url=web_asset(tag,MANIFEST)
+    else:
+        url=WEB+'/releases/latest/download/'+MANIFEST
+    signed=read(url,port,4096,True)
+    info=decode(signed)
+    number=version(info['version'])
+    if preview:
+        if number!=version(tag):
+            raise ValueError('release')
+        if info.get('commit')!=head:
+            raise PendingBuild(head[:8])
+    else:
+        if number[3]!=3:
+            raise ValueError('channel')
+        tag='v'+info['version'].removeprefix('v')
+    if number<=version(current):
+        return None
+    return offer(info,signed,web_asset(tag,ZIP),WEB+'/releases/tag/'+tag,
+                 'Резервная проверка через GitHub Releases. Подпись проверена.')
+
+
+def check(port,preview,current=VERSION):
+    head=None
+    try:
+        if preview:
+            head=json.loads(read(REPO+'/git/ref/heads/dev',port,65536))['object']['sha']
+            if not re.fullmatch('[0-9a-f]{40}',head):
+                raise ValueError('commit')
+            if head==COMMIT:
+                return None
+        releases=json.loads(read(REPO+'/releases?per_page=30',port,4*1024**2))
+    except urllib.error.HTTPError as error:
+        if error.code not in LIMITED:
+            raise
+        error.close()
+        return web_check(port,preview,current,head)
+
     if not isinstance(releases,list):
         raise ValueError('releases')
     if preview:
@@ -134,7 +214,13 @@ def check(port,preview,current=VERSION):
         signed=base64.b64decode(marker[1],validate=True)
         notes=notes.replace(marker[0],'').strip()
     else:
-        signed=read(asset_url(assets[MANIFEST]),port,4096,True)
+        try:
+            signed=read(asset_url(assets[MANIFEST]),port,4096,True)
+        except urllib.error.HTTPError as error:
+            if error.code not in LIMITED:
+                raise
+            error.close()
+            signed=read(web_asset(release['tag_name'],MANIFEST),port,4096,True)
     info=decode(signed)
     if preview and info.get('commit')!=head:
         raise PendingBuild(head[:8])
@@ -142,17 +228,22 @@ def check(port,preview,current=VERSION):
     if (version(info['version'])!=number or asset['size']!=info['size']
             or asset['digest']!='sha256:'+info['sha256']):
         raise ValueError('release')
+    return offer(info,signed,asset_url(asset),release.get('html_url',''),notes,
+                 web_asset(release['tag_name'],ZIP))
+
+
+def offer(info,signed,url,html_url,notes,alternate=None):
     # Derive the repository name from the numeric GitHub repository, not the installed slug.
     module_url=''
     if 'playerPath' in info:
         path=info['playerPath']
         if not re.fullmatch(r'windows/x64/[a-zA-Z0-9._-]+',path) or '..' in path:
             raise ValueError('module path')
-        origin=re.match(r'https://github.com/([\w.-]+/[\w.-]+)/releases/',release['html_url'])
+        origin=re.match(r'https://github.com/([\w.-]+/[\w.-]+)/releases/',html_url)
         if not origin:
             raise ValueError('repository')
         module_url='https://raw.githubusercontent.com/'+origin[1]+'/modules-windows/'+path
-    return dict(info,modulesUrl=module_url,url=asset_url(asset),notes=notes[:2400],
+    return dict(info,modulesUrl=module_url,url=url,alternate=alternate,notes=notes[:2400],
                 signed=signed,playerChanged=(ROOT/'player').exists() and
                 json.loads((ROOT/'modules.json').read_text('utf8'))['player']['hash']!=info['player'])
 
@@ -174,13 +265,24 @@ def download(info,directory,port,report,cancel):
     offset=path.stat().st_size if path.exists() else 0
     if shutil.disk_usage(directory).free < size-offset:
         raise OSError('space')
+    url=info['url']
     for attempt in range(4):
         if cancel.is_set():
             raise InterruptedError
         if offset==size:
             break
         try:
-            with request(info['url'],port,offset,True) as response:
+            try:
+                response=request(url,port,offset,True)
+            except urllib.error.HTTPError as error:
+                if error.code not in LIMITED or not info.get('alternate') or url==info['alternate']:
+                    raise
+                error.close()
+                if cancel.is_set():
+                    raise InterruptedError
+                url=info['alternate']
+                response=request(url,port,offset,True)
+            with response:
                 if response.status==200:
                     offset=0
                 elif response.status!=206 or response.headers.get('Content-Range')!=f'bytes {offset}-{size-1}/{size}':
@@ -203,9 +305,11 @@ def download(info,directory,port,report,cancel):
                             report(percent)
         except InterruptedError:
             raise
-        except (OSError,http.client.HTTPException):
-            if attempt==3:
+        except (OSError,http.client.HTTPException) as error:
+            if attempt==3 or (isinstance(error,urllib.error.HTTPError) and error.code<500):
                 raise
+            if isinstance(error,urllib.error.HTTPError):
+                error.close()
             if cancel.wait(2**attempt):
                 raise InterruptedError
             offset=path.stat().st_size if path.exists() else 0

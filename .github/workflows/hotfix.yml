@@ -25,10 +25,12 @@ jobs:
           $env:LOCALAPPDATA = "$dir\User"
           $env:APPDATA = "$dir\Roaming"
           New-Item -ItemType Directory $env:LOCALAPPDATA,$env:APPDATA
-          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/discord_binding.py
+          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/discord_binding.py 2>&1 | Tee-Object -Variable report
+          if ($LASTEXITCODE) { Write-Output "::error::discord_binding $($report | Select-Object -Last 12 | Join-String -Separator ' | ')" }
           if ($LASTEXITCODE) {throw 'Discord test'}
           Remove-Item "$dir\Dare\portable.flag"
-          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/check_cycle.py
+          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/check_cycle.py 2>&1 | Tee-Object -Variable report
+          if ($LASTEXITCODE) { Write-Output "::error::check_cycle $($report | Select-Object -Last 12 | Join-String -Separator ' | ')" }
           if ($LASTEXITCODE) {throw "Onboarding test"}
   release:
     needs: windows

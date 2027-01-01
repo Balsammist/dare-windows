@@ -68,6 +68,7 @@ response = dict(
 )
 
 with (
+    patch("actions.warp_endpoints",return_value=[]),
     patch("register_warp.request", side_effect=[device, RuntimeError("WARP PATCH returned HTTP 503"), response]) as request,
     patch("actions.inspect_warp", return_value={"tcp": dict(ok=True), "udp": dict(ok=False)}),
 ):
@@ -100,8 +101,33 @@ with (
         assert file.read_bytes().startswith(PREFIX)
 print("OpenSSL provider, explicit consent, simulated registration, STUN rejection and DPAPI OK")
 
+assert (STATE/"warp-draft.json").read_bytes().startswith(PREFIX)
+assert raw not in (STATE/"warp-check.json").read_text("utf8")
+with patch("actions.inspect_warp",return_value=dict(tcp=dict(ok=False),udp=dict(ok=False))):
+    try:
+        actions.retry_draft("Primary",True)
+        raise AssertionError("unverified HTTPS accepted")
+    except actions.Problem:
+        assert load()==original and not actions.draft_info()["tcp"]
+with patch("actions.inspect_warp",return_value=dict(tcp=dict(ok=True),udp=dict(ok=False))):
+    try:
+        actions.accept("Primary",raw)
+        raise AssertionError("missing consent")
+    except actions.Problem:
+        assert load()==original and actions.draft_info()["tcp"]
+    actions.retry_draft("Primary",True)
+    assert load()["udp_unconfirmed"]==["Primary"]
+    worker.confirm_udp(load(),["Primary"])
+    assert not load()["udp_unconfirmed"]
+    assert not (STATE/"warp-draft.json").exists()
+with patch.object(worker,"stun",side_effect=[OSError(),dict(received=2,sent=3,median=20)]) as calls:
+    report=worker.check_udp(24972)
+    assert report["ok"] and calls.call_args_list[0].args[1]!=calls.call_args_list[1].args[1]
+print("Encrypted draft, explicit TCP consent, HTTPS recheck and independent STUN fallback OK")
+
 with patch("actions.inspect_warp", return_value={"tcp": dict(ok=True), "udp": dict(ok=True)}):
     actions.accept("Primary", raw)
+    assert not load()["udp_unconfirmed"]
     assert not backend.isolatedKey(raw)
     assert actions.pending_candidate() is None
     secondary = raw.replace(wg(raw, "Primary")["private-key"], private.decode())
@@ -144,6 +170,9 @@ with patch("actions.inspect_warp", return_value={"tcp": dict(ok=True), "udp": di
     exported = Path(fixture.name) / "test.conf"
     backend.exportProfile(0, app.QUrl.fromLocalFile(str(exported)))
     assert wg(exported.read_text(), "Primary") == wg(raw, "Primary")
+    legacy=load()
+    del legacy["udp_unconfirmed"]
+    save(STATE/"settings.json",legacy)
     backend.removeProfile(1)
     assert set(load()["profiles"]) == {"Primary"}
     assert (STATE / "settings.json").read_bytes().startswith(PREFIX)

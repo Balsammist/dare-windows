@@ -13,6 +13,13 @@ import win_tun
 from probe import stun
 
 
+def handshake(port):
+    with socket.create_connection(("127.0.0.1",port),timeout=2) as sock:
+        sock.sendall(bytes([5,1,0]))
+        assert sock.makefile("rb").read(2)==bytes([5,0])
+    return "SOCKS OK"
+
+
 def snapshot():
     ps = Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     data = sp.check_output([ps, "-NoProfile", "-NonInteractive", "-File",
@@ -59,6 +66,7 @@ def trial(port):
         while session.tick(port)["state"] == "starting":
             time.sleep(.25)
         assert session.state == "active", session.tick(port)
+        handshake(port)
         print("adapter up", flush=True)
         with futures.ThreadPoolExecutor(4) as pool:
             during = pool.submit(snapshot)

@@ -17,6 +17,8 @@ def build(base, out, nsis):
     app = out/'Dare'
     app.mkdir(parents=True, exist_ok=False)
     def copy(source, name):
+        if any(not part or part in ('.','..') or ':' in part or '\\' in part for part in name.split('/')):
+            raise ValueError(name)
         target = app/name
         if target.exists() or not target.resolve().is_relative_to(app):
             raise ValueError(name)

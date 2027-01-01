@@ -40,6 +40,18 @@ def exercise(folder, args):
     else:
         raise RuntimeError("no ports")
     q.save(q.STATE/"settings.json", cfg)
+    (q.STATE/"welcome.done").touch()
+    q.save(q.STATE/"updates.json",dict(auto=False))
+    if args.offline:
+        q.worker._measure=lambda *a,**kw: dict(ok=True,ms=1,received=3,sent=3)
+    applied=[]
+    original_reload=q.worker.reload_rules
+    def track(config,*params):
+        result=original_reload(config,*params)
+        if result:
+            applied.append((config["rules"],config["disabled_rules"]))
+        return result
+    q.worker.reload_rules=track
     print("mixed port", cfg["port"], "upstream", args.port, flush=True)
     original = q.worker.profile
 
@@ -67,7 +79,9 @@ def exercise(folder, args):
         print("QML", name, flush=True)
 
     def sample(index):
-        if args.system:
+        if args.offline:
+            results=[tun_live.handshake(cfg["port"])]
+        elif args.system:
             results = [tun_live.https(False), tun_live.https(True), tun_live.udp()]
         else:
             results = [q.worker.tcp(cfg["port"], "Primary")]
@@ -105,7 +119,7 @@ def exercise(folder, args):
                 elif stage == "approval":
                     if b.tunnel.state == "active":
                         print("active", time.strftime("%H:%M:%S"), flush=True)
-                        state.update(stage="active", began=now, deadline=now+args.seconds+65)
+                        state.update(stage="active", guard=b.tunnel.process, began=now, deadline=now+args.seconds+65)
                         if args.system:
                             state["snapshot"] = pool.submit(tun_live.snapshot)
                     elif not b.tunnel.busy:
@@ -113,6 +127,18 @@ def exercise(folder, args):
                 elif stage == "active":
                     if b.tunnel.state != "active":
                         raise RuntimeError(b.tunnel.code)
+                    assert b.tunnel.process==state["guard"]
+                    edits=[({"test.example":"DIRECT"},[]),({"test.example":"WARP"},[]),
+                           ({"test.example":"WARP"},["|test.example"]),({},[]),
+                           ({"test.example":"WARP"},["|test.example"]),({},[])]
+                    i=len(applied)
+                    assert applied==edits[:i]
+                    if i<len(edits) and state.get("sent")!=i:
+                        state["sent"]=i
+                        if i==4:
+                            b.undo()
+                        else:
+                            assert b.update(rules=edits[i][0],disabled_rules=edits[i][1])
                     elapsed = now-state["began"]
                     probes = state["probes"]
                     if not probes and elapsed >= 2:
@@ -121,7 +147,7 @@ def exercise(folder, args):
                     if len(probes) < 3 and elapsed >= (2, args.seconds/2, args.seconds)[len(probes)]:
                         print("elapsed", round(elapsed, 1), flush=True)
                         probes.append(pool.submit(sample, len(probes)+1))
-                    if len(probes) == 3 and all(job.done() for job in probes):
+                    if applied==edits and len(probes) == 3 and all(job.done() for job in probes):
                         assert shell.tun_action.isVisible()
                         shell.tun_action.trigger()
                         state.update(stage="stop",deadline=now+20)
@@ -163,12 +189,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--offline",action="store_true",help="simulate health probes and check local SOCKS")
     parser.add_argument("--system", action="store_true", help="change system routes and DNS via UAC")
     parser.add_argument("--seconds", type=int, default=15)
     args = parser.parse_args()
+    if args.offline and args.system:
+        parser.error("offline requires rehearsal")
     if not 1 <= args.port <= 65535 or not 10 <= args.seconds <= 3600:
         parser.error("Invalid port or duration")
-    evidence = Path(__file__).resolve().parents[2]/"evidence"
+    evidence = Path(tempfile.gettempdir())
     evidence.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tun-gui-", dir=evidence) as tmp:
         exercise(Path(tmp),args)

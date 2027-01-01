@@ -1333,9 +1333,11 @@ class Backend(QObject):
             return
 
         def test():
-            raw = load()["profiles"][SLOTS[i]]
+            cfg = load()
+            raw = cfg["profiles"][SLOTS[i]]
             if not worker.candidate(raw):
                 raise actions.Problem("Проверка HTTPS или STUN не прошла")
+            worker.confirm_udp(cfg,[SLOTS[i]])
             return "HTTPS и STUN подтверждены"
 
         self.profileJob(i, test, False)
@@ -1637,6 +1639,7 @@ class Backend(QObject):
         s = worker.snapshot("status.json") if self.runner else {}
         phase = "stopping" if self.runner and worker.stop.is_set() else s.get("phase", "off")
         t = s.get("tests", {})
+        self.pendingUdp = [k for k in self.pendingUdp if not t.get(k+".udp",{}).get("ok")]
         p = worker.snapshot("tor/progress.json") if self.runner else {}
         # A sample may have been in flight when the user cleared history.
         # The collector removes the marker only after publishing a clean sample.

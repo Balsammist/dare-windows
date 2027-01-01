@@ -36,6 +36,7 @@ def read(key):
 
 
 def capture(self, *args):
+    assert toggle.call_count == int(mode == "auto"), "connection must start before the shell"
     opened.append(self)
     original(self, *args)
 

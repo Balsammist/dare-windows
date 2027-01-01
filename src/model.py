@@ -57,7 +57,7 @@ DEFAULT = dict(tor_port=None, warp_port=None, tun=False, zones=True, pool_size=4
                tor_listener=os.name!='nt', warp_listener=os.name!='nt',
                tor=True, warp=False, port=24180, mode='smart', rules={}, profiles={},
                history=False, probes=False, tray=True, close_action=DEFAULT_CLOSE, bridges=[], disabled=[], automatic=[], country='ru')
-DEFAULT.update(FACTORY, upstream=None, removed=[], bridge_revision=0, bridge_transport='auto', schema=5, imports={}, disabled_rules=[], overrides={}, fallback='AUTO',
+DEFAULT.update(FACTORY, upstream=None, removed=[], bridge_revision=0, bridge_transport='auto', schema=5, udp_unconfirmed=[], imports={}, disabled_rules=[], overrides={}, fallback='AUTO',
                login=False, login_hidden=False, login_connect=False)
 SLOTS = ('Primary', 'Backup')
 MODES = ('smart', 'manual', 'direct', 'snowflake', 'obfs4', 'meek') + (('webtunnel',) if os.name=='nt' else ())

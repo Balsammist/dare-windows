@@ -541,6 +541,20 @@ def sync_bridges(cfg):
 BRIDGE_FIELDS = ('bridges','removed','automatic','disabled','bridge_revision','country','bridge_transport')
 
 
+def confirm_udp(cfg, slots):
+    confirmed=set(cfg.get('udp_unconfirmed',())) & set(slots)
+    if not confirmed:
+        return
+    with settings_lock():
+        latest=load()
+        if latest['profiles'] != cfg['profiles']:
+            return
+        pending=[s for s in latest['udp_unconfirmed'] if s not in confirmed]
+        if latest['udp_unconfirmed']!=pending:
+            save(STATE/'settings.json',dict(latest,udp_unconfirmed=pending))
+        cfg['udp_unconfirmed']=pending
+
+
 def unchanged(cfg):
     return session_matches(cfg, load())
 
@@ -569,23 +583,25 @@ def reload_rules(cfg, data, control, selected):
             group = dict(group, proxies=[path]+[p for p in choices if p!=path])
         groups.append(group)
 
-    def push(rules):
+    def push(rules, level):
         payload = dict(data, rules=rules)
+        payload['log-level'] = level
         payload['proxy-groups'] = groups
         control('/configs?force=false', {'payload':json.dumps(payload)})
 
     sent = False
     try:
-        rules = profile(current,data['secret'])['rules']
+        updated = profile(current,data['secret'])
+        rules = updated['rules']
         sent = True
-        push(rules)
+        push(rules,updated['log-level'])
     except Exception as error:
         # The controller parses before applying. A lost reply may instead
         # indicate a completed change, so restore the known-good payload.
         restored = True
         if sent:
             try:
-                push(data['rules'])
+                push(data['rules'],data['log-level'])
             except Exception:
                 restored = False
         if restored:
@@ -598,6 +614,7 @@ def reload_rules(cfg, data, control, selected):
         return restored
     cfg.update(route_values(current))
     data['rules'] = rules
+    data['log-level'] = updated['log-level']
     return True
 
 
@@ -784,6 +801,11 @@ def session(cfg, lease=None):
                 proxy = measure(cfg['port'],web,'tcp')
             tests = {p+'.'+k:v for (p,k),v in results.items() if k in ('udp','tcp')}
             tests['Proxy'] = proxy
+            if cfg.get('udp_unconfirmed'):
+                try:
+                    confirm_udp(cfg,[p for p in SLOTS if tests.get(p+'.udp',{}).get('ok')])
+                except (OSError, ValueError):
+                    pass  # Optional status metadata must never bring down a live tunnel.
             if tor and not slot:
                 sync_bridges(cfg)
                 ready = tests['Tor.tcp']['ok']

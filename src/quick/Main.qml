@@ -156,6 +156,7 @@ ApplicationWindow {
                                         onClicked:if(app.cfg.candidate)backend.retryProfile(0,tour.viaTor);else{registration.torRetry=tour.viaTor;registration.slot=0;present(registration)}
                                     }
                                     ActionButton {objectName:"importFirst";text:"Открыть .conf";onClicked:{profileFile.slot=0;present(profileFile)}}
+                                    ActionButton {text:"Вставить wg://";onClicked:backend.pasteProfile(0)}
                                 }
                                 Note {visible:tour.profileReady && app.cfg.warp;text:app.net.warpMs?"WARP подключён · "+app.net.warpMs:app.net.warp;color:app.net.warpMs?app.mint:app.primary}
                                 ActionButton {
@@ -257,7 +258,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.7.0-beta.2"
+    readonly property string versionLabel:"0.7.0-beta.3"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -272,7 +273,7 @@ ApplicationWindow {
         snackText.text=msg; snack.open(); hideSnack.restart()
     }
     function openUpdates(){
-        app.navigate(5)
+        if(app.page!==5)app.navigate(5)
         Qt.callLater(function(){if(app.page===5 && active.item)active.item.showUpdates()})
     }
     function navigate(i) { app.page=i; scroll.contentItem.contentY=0 }
@@ -733,7 +734,7 @@ ApplicationWindow {
                 }
                 Txt {text:transfer.label;Layout.fillWidth:true;font.pixelSize:14;elide:Text.ElideRight}
                 ActionButton {text:"Отменить";kind:"text";onClicked:modules.cancelDownload()}
-                ActionButton {visible:!app.welcoming;kind:"text";text:"Модули";onClicked:{app.navigate(5); Qt.callLater(function(){scroll.contentItem.contentY=Math.max(0,scroll.contentHeight-scroll.availableHeight)})}}
+                ActionButton {visible:!app.welcoming;kind:"text";text:"Модули";onClicked:{app.navigate(5); Qt.callLater(function(){if(app.page===5 && active.item)active.item.showModules()})}}
             }
         }
         Loader {
@@ -750,6 +751,8 @@ ApplicationWindow {
             ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
             Loader {
                 id:active
+                onLoaded:if(app.page===5 && !app.reduceMotion)enterSettings.restart()
+                NumberAnimation {id:enterSettings;target:active;property:"opacity";from:0;to:1;duration:140}
                 active:!app.welcoming
                 width:app.columnWidth;x:(main.width-width)/2
                 sourceComponent:[dashboard,torPage,warpPage,routesPage,diagnostics,preferences][app.page]
@@ -1136,6 +1139,7 @@ ApplicationWindow {
                         Layout.fillWidth:true;spacing:8
                         enabled:!app.cfg.profileBusy
                         ActionButton {hint:modelData;symbol:"\ue2c7";text:"Импорт .conf";kind:!app.cfg.profiles[index] && index===0?"filled":"tonal";onClicked:{profileFile.slot=index;present(profileFile)}}
+                        ActionButton {text:"Вставить wg://";hint:modelData;onClicked:backend.pasteProfile(index)}
                         ActionButton {hint:modelData;visible:!app.cfg.candidate;text:"Создать профиль";onClicked:{registration.slot=index;present(registration)}}
                         ActionButton {hint:modelData;visible:app.cfg.candidate;text:"Повторить проверку";onClicked:backend.retryProfile(index)}
                         ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Проверить";kind:"filled";onClicked:backend.probe(index)}
@@ -1316,7 +1320,7 @@ ApplicationWindow {
     Dialogs.FileDialog {
         id:profileFile
         property int slot
-        nameFilters:["WireGuard (*.conf)","Все файлы (*)"]
+        nameFilters:["WireGuard (*.conf *.json)","Все файлы (*)"]
         onAccepted:backend.importProfile(slot,selectedFile)
     }
     Component {
@@ -1833,12 +1837,23 @@ ApplicationWindow {
         id:preferences
         ColumnLayout {
             Component.onCompleted:{backend.syncLogin();backend.syncDiscord()}
-            function showUpdates(){
+            function showUpdates(){ jump(updateCard) }
+            function jump(card){
                 const view=scroll.contentItem
-                const top=updateCard.mapToItem(view.contentItem,0,0).y
-                view.contentY=Math.max(0,Math.min(scroll.contentHeight-scroll.availableHeight,top-8))
-                updateCard.forceActiveFocus()
+                const top=card.mapToItem(view.contentItem,0,0).y
+                const margin=Math.max(32,Math.min(72,view.height*.1))
+                const goal=Math.max(0,Math.min(scroll.contentHeight-scroll.availableHeight,top-margin))
+                glide.stop()
+                if(app.reduceMotion) view.contentY=goal
+                else { glide.to=goal;glide.start() }
+                card.forceActiveFocus()
             }
+            NumberAnimation {
+                id:glide;target:scroll.contentItem;property:"contentY"
+                duration:260;easing.type:Easing.OutCubic
+            }
+            Connections {target:scroll.contentItem;function onMovementStarted(){glide.stop()}}
+            function showModules(){ jump(modulesCard) }
             function showHistory() { focusHistory.restart() }
             Timer {
                 id:focusHistory
@@ -1936,38 +1951,7 @@ ApplicationWindow {
                 }
             }
             Card {
-                Tile {text:"Dare "+app.versionLabel+" · Windows x64";detail:updater.state.version?"Доступна версия "+updater.state.version:"Обновления";onClicked:app.openUpdates()}
-                Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
-                Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
-                ActionButton {objectName:"showWelcome";kind:"text";text:"Открыть первую настройку";onClicked:app.welcoming=true}
-            }
-            Card {
-                id:updateCard
-                border.color:activeFocus?app.primary:"transparent"
-                readonly property var view:updater.state
-                property bool expandedNotes:false
-                Heading {text:"Обновления";objectName:"updatesHeading"}
-                Note {text:"Dare "+app.versionLabel+"  ·  Windows x64"+(updateCard.view.last?"\nПоследняя проверка "+updateCard.view.last:"")}
-                Toggle {objectName:"autoUpdates";text:"Проверять автоматически";hint:"Каждые 30 минут через GitHub. Установка только с вашего согласия.";checked:updateCard.view.auto;enabled:!updateCard.view.busy;onClicked:updater.option("auto",checked)}
-                Toggle {objectName:"previewUpdates";text:"Предварительные версии";hint:"Включить бета-версии и кандидатов в релиз.";checked:updateCard.view.preview;enabled:!updateCard.view.busy;onClicked:updater.option("preview",checked)}
-                Note {visible:!!text;text:updateCard.view.message;textFormat:Text.PlainText;color:app.primary}
-                ColumnLayout {
-                    visible:!!updateCard.view.version
-                    Layout.fillWidth:true
-                    Heading {text:"Dare "+updateCard.view.version+"  ·  "+updateCard.view.size;font.pixelSize:17}
-                    Note {visible:updateCard.view.player;text:"Вместе с Dare обновится установленный модуль проверки YouTube."}
-                    Note {visible:!!text;text:updateCard.view.notes;textFormat:Text.PlainText;maximumLineCount:updateCard.expandedNotes?200:5;elide:Text.ElideRight}
-                    ActionButton {visible:updateCard.view.notes.length>180;kind:"text";text:updateCard.expandedNotes?"Свернуть":"Что нового";onClicked:updateCard.expandedNotes=!updateCard.expandedNotes}
-                }
-                Flow {
-                    Layout.fillWidth:true;spacing:8
-                    ActionButton {objectName:"checkUpdates";visible:updateCard.view.phase!=="ready";enabled:!updateCard.view.busy;text:"Проверить обновления";onClicked:updater.check(true)}
-                    ActionButton {objectName:"downloadUpdate";visible:updateCard.view.phase==="available";text:"Скачать";kind:"filled";onClicked:updater.fetch()}
-                    ActionButton {visible:updateCard.view.phase==="loading";text:"Пауза";onClicked:updater.pause()}
-                    ActionButton {objectName:"applyUpdate";visible:updateCard.view.phase==="ready";text:"Установить и перезапустить";kind:"filled";onClicked:updater.apply()}
-                }
-            }
-            Card {
+                id:modulesCard
                 Heading {text:"Модули";objectName:"modulesHeading"}
                 Note {text:"Mihomo встроен в Dare и обслуживает все подключения."}
                 Toggle {objectName:"settingsBuiltInTor";enabled:false;checked:app.hasTor;text:"Tor";hint:app.hasTor?"Встроен в Dare. Подключение можно изменить на вкладке Tor.":"Файлы Tor повреждены. Повторите установку."}
@@ -2014,8 +1998,35 @@ ApplicationWindow {
                     }
                 }
             }
-
-
+            Card {
+                id:updateCard
+                border.color:activeFocus?app.primary:"transparent"
+                readonly property var view:updater.state
+                property bool expandedNotes:false
+                Heading {text:"О Dare и обновления";objectName:"updatesHeading"}
+                Note {text:"Dare "+app.versionLabel+(updateCard.view.commit?" · "+updateCard.view.commit:"")+" · Windows x64"+(updateCard.view.last?"\nПоследняя проверка "+updateCard.view.last:"")}
+                Toggle {objectName:"autoUpdates";visible:!updateCard.view.preview;text:"Проверять автоматически";hint:"Каждые 30 минут через GitHub. Установка только с вашего согласия.";checked:updateCard.view.auto;enabled:!updateCard.view.busy;onClicked:updater.option("auto",checked)}
+                Toggle {objectName:"previewUpdates";text:"Предварительные версии · dev";hint:"Проверка и установка вручную. Нужна подписанная сборка последнего коммита.";checked:updateCard.view.preview;enabled:!updateCard.view.busy;onClicked:updater.option("preview",checked)}
+                Note {visible:!!text;text:updateCard.view.message;textFormat:Text.PlainText;color:app.primary}
+                ColumnLayout {
+                    visible:!!updateCard.view.version
+                    Layout.fillWidth:true
+                    Heading {text:"Dare "+updateCard.view.version+"  ·  "+updateCard.view.size;font.pixelSize:17}
+                    Note {visible:updateCard.view.player;text:"Вместе с Dare обновится установленный модуль проверки YouTube."}
+                    Note {visible:!!text;text:updateCard.view.notes;textFormat:Text.PlainText;maximumLineCount:updateCard.expandedNotes?200:5;elide:Text.ElideRight}
+                    ActionButton {visible:updateCard.view.notes.length>180;kind:"text";text:updateCard.expandedNotes?"Свернуть":"Что нового";onClicked:updateCard.expandedNotes=!updateCard.expandedNotes}
+                }
+                Flow {
+                    Layout.fillWidth:true;spacing:8
+                    ActionButton {objectName:"checkUpdates";visible:updateCard.view.phase!=="ready";enabled:!updateCard.view.busy;text:updateCard.view.preview?"Проверить dev":"Проверить обновления";onClicked:updater.check(true)}
+                    ActionButton {objectName:"downloadUpdate";visible:updateCard.view.phase==="available";text:"Скачать";kind:"filled";onClicked:updater.fetch()}
+                    ActionButton {visible:updateCard.view.phase==="loading";text:"Пауза";onClicked:updater.pause()}
+                    ActionButton {objectName:"applyUpdate";visible:updateCard.view.phase==="ready";text:"Установить и перезапустить";kind:"filled";onClicked:updater.apply()}
+                }
+                Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
+                Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
+                ActionButton {objectName:"showWelcome";kind:"text";text:"Открыть первую настройку";onClicked:app.welcoming=true}
+            }
 
         }
     }

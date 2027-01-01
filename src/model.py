@@ -178,6 +178,70 @@ def number(value, low, high):
     return n
 
 
+def import_wg(text):
+    """Extract one WireGuard peer only. Never import sing-box routes or services."""
+    from urllib.parse import unquote, urlsplit
+    if len(text) > 65536:
+        raise ValueError
+    text = text.strip()
+    if text.startswith('{'):
+        endpoints = json.loads(text)['endpoints']
+        endpoint, = [item for item in endpoints if item['type'] == 'wireguard']
+        peer, = endpoint['peers']
+        host, port = peer['address'], peer['port']
+        addresses = endpoint['address']
+        options = endpoint.get('amnezia_wg', {})
+        keep = peer.get('persistent_keepalive_interval', 25)
+        if peer.get('pre_shared_key'):
+            raise ValueError
+    elif text.startswith('wg://'):
+        url = urlsplit(text)
+        if url.username is not None or url.path not in ('', '/'):
+            raise ValueError
+        host, port = url.hostname, url.port
+        endpoint = peer = {}
+        for part in url.query.split('&'):
+            key, sep, value = part.partition('=')
+            if not sep or key in peer:
+                raise ValueError
+            # Throne leaves literal '+' in base64 keys.
+            peer[key] = unquote(value, errors='strict')
+        addresses = peer['local_address'].split('-')
+        keep = peer.get('persistent_keepalive_interval', 25)
+        enabled = peer.get('enable_amnezia', 'false')
+        if enabled not in ('true', 'false'):
+            raise ValueError
+        options = {k:v for k,v in peer.items() if re.fullmatch('j(c|min|max)|s[1-4]|[hi][1-5]', k)}
+        if set(peer) - options.keys() - {'private_key','public_key','mtu','local_address',
+                                         'enable_amnezia','persistent_keepalive_interval','reserved'}:
+            raise ValueError
+        if enabled == 'false':
+            options = {}
+    else:
+        return text + '\n'
+    host = ipaddress.ip_address(host)
+    server = f'[{host}]' if host.version == 6 else str(host)
+    local = {'PrivateKey':endpoint['private_key'], 'Address':', '.join(addresses),
+             'MTU':endpoint.get('mtu', 1280)}
+    for k,v in options.items():
+        if not re.fullmatch('j(c|min|max)|s[1-4]|[hi][1-5]', k):
+            raise ValueError
+        local[k] = v
+    remote = {'PublicKey':peer['public_key'], 'Endpoint':f'{server}:{port}',
+              'PersistentKeepalive':keep, 'AllowedIPs':'0.0.0.0/0, ::/0'}
+    if peer.get('reserved'):
+        value = peer['reserved']
+        remote['Reserved'] = ','.join(map(str,value)) if isinstance(value,list) else value
+    lines = []
+    for section, fields in [('Interface',local), ('Peer',remote)]:
+        lines.append(f'[{section}]')
+        for key, value in fields.items():
+            if type(value) not in (str,int) or not str(value).isprintable():
+                raise ValueError
+            lines.append(f'{key} = {value}')
+    return '\n'.join(lines) + '\n'
+
+
 def wg(text, name):
     if len(text) > 65536 or name not in SLOTS:
         raise ValueError

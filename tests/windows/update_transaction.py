@@ -73,9 +73,10 @@ if marker.exists():
     item=entry('v'+info['version'],True)
     item.update(body=body,html_url='https://github.com/owner/project/releases/tag/v'+info['version'])
     item['assets'][0].update(size=info['size'],digest='sha256:'+info['sha256'],id=10)
-    with patch('update_client.read',return_value=json.dumps([item])) as get:
-        found=client.check(12345,True,'0.6.1-beta.1')
-        assert get.call_count==1 and found['notes']=='Release notes' and found['signed']==raw
+    with patch('update_client.read',side_effect=[json.dumps({'object':{'sha':info['commit']}}),json.dumps([item])]) as get:
+        with patch.object(client,'COMMIT',''):
+            found=client.check(12345,True,'0.6.1-beta.1')
+        assert get.call_count==2 and found['notes']=='Release notes' and found['signed']==raw
     with tempfile.TemporaryDirectory(dir=os.environ['TEMP']) as tmp:
         apply.unpack(release/client.ZIP,info,Path(tmp)/'new')
     print('Inline manifest, signed ZIP extraction and runtime/VERSION OK')

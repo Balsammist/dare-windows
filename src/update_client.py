@@ -12,11 +12,18 @@ from pathlib import Path
 
 from update_signature import verify
 
-VERSION = '0.7.0-beta.2'
+VERSION = '0.7.0-beta.3'
 REPO = 'https://api.github.com/repositories/1517067364'
 ZIP = 'Dare-Portable-x64.zip'
 MANIFEST = 'Dare-Windows-x64.json'
 ROOT = Path(__file__).resolve().parent
+
+
+COMMIT = (ROOT/'COMMIT').read_text('ascii').strip() if (ROOT/'COMMIT').is_file() else ''
+
+
+class PendingBuild(Exception):
+    pass
 
 
 def version(value):
@@ -104,11 +111,21 @@ def select(releases,preview,current):
 
 
 def check(port,preview,current=VERSION):
+    if preview:
+        head=json.loads(read(REPO+'/git/ref/heads/dev',port,65536))['object']['sha']
+        if not re.fullmatch('[0-9a-f]{40}',head):
+            raise ValueError('commit')
+        if head==COMMIT:
+            return None
     releases=json.loads(read(REPO+'/releases?per_page=30',port,4*1024**2))
     if not isinstance(releases,list):
         raise ValueError('releases')
+    if preview:
+        releases=[r for r in releases if r.get('prerelease')]
     chosen=select(releases,preview,current)
     if not chosen:
+        if preview:
+            raise PendingBuild(head[:8])
         return None
     number,release,assets=chosen
     notes=release.get('body') or ''
@@ -119,6 +136,8 @@ def check(port,preview,current=VERSION):
     else:
         signed=read(asset_url(assets[MANIFEST]),port,4096,True)
     info=decode(signed)
+    if preview and info.get('commit')!=head:
+        raise PendingBuild(head[:8])
     asset=assets[ZIP]
     if (version(info['version'])!=number or asset['size']!=info['size']
             or asset['digest']!='sha256:'+info['sha256']):

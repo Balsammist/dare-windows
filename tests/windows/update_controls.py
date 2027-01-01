@@ -78,6 +78,13 @@ with patch.object(api,'check',side_effect=OSError('offline')) as check:
         wait(lambda:u.phase=='error')
         check.assert_called_once_with(32123,False)
         assert 'через Dare' in u.message
+    u.option('preview',True)
+    u.next_attempt=0
+    u.periodic()
+    u.check(False)
+    assert check.call_count==1 and not u.state['auto']
+    u.option('preview',False)
+    assert u.state['auto']
     owner.runner=None
     u.check(True)
     wait(lambda:u.phase=='error')

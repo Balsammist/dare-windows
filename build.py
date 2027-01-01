@@ -38,6 +38,11 @@ def build(base, out, nsis):
     if f'versionLabel:"{version}"' not in (app/'runtime/quick/Main.qml').read_text('utf8'):
         raise ValueError('version mismatch')
     (app/'runtime/VERSION').write_text(version,'ascii')
+    if (root/'.git').exists():
+        commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+        if subprocess.check_output(['git','status','--porcelain','--','src','native','build.py'],cwd=root):
+            raise ValueError('Commit runtime changes before packaging')
+        (app/'runtime/COMMIT').write_text(commit,'ascii')
     release = out/'Release'
     release.mkdir(exist_ok=True)
     archive = release/'Dare-Portable-x64.zip'

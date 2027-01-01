@@ -30,11 +30,11 @@ def test(shell):
     view=row.parentItem()
     while view and view.property('contentY') is None:
         view=view.parentItem()
-    assert 0 <= row.mapToItem(view,QPointF()).y() < 100
+    assert 40 <= row.mapToItem(view,QPointF()).y() < view.height()
     find('autoUpdates').click()
     assert not u.auto and not q.load('updates.json',{})['auto']
     find('previewUpdates').click()
-    assert u.preview
+    assert u.preview and not u.state["auto"]
     update_client.check=lambda *_:dict(version='0.7.1',notes='Новая версия Dare с улучшениями подключения и диагностики.',size=82000000,playerChanged=False)
     find('checkUpdates').clicked.emit()
     yield

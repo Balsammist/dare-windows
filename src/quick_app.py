@@ -30,6 +30,7 @@ from PySide6.QtGui import QGuiApplication, QFontDatabase, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from model import (
+    import_wg,
     STATE,
     save,
     load,
@@ -1102,11 +1103,18 @@ class Backend(QObject):
 
     @Slot(int, QUrl)
     def importProfile(self, i, url):
+        self._import_profile(i, url)
+
+    @Slot(int)
+    def pasteProfile(self, i):
+        self._import_profile(i, None)
+
+    def _import_profile(self, i, url):
         try:
-            path = Path(url.toLocalFile())
-            if path.stat().st_size > 65536:
+            path = Path(url.toLocalFile()) if url is not None else None
+            if path and path.stat().st_size > 65536:
                 raise ValueError
-            raw = path.read_text(encoding="utf-8-sig")
+            raw = import_wg(path.read_text(encoding="utf-8-sig") if path else QGuiApplication.clipboard().text())
             wg(raw, SLOTS[i])
             if not self.isolatedKey(raw):
                 raise ValueError
@@ -1174,7 +1182,7 @@ class Backend(QObject):
             if from_text:
                 # Restore only a complete PrivateKey assignment. Copying the marker
                 # into a different directive must never disclose the stored key.
-                raw = text
+                raw = import_wg(text)
                 if marker in text:
                     ini = configparser.ConfigParser(interpolation=None, delimiters=("=",))
                     ini.read_string(text)
@@ -1195,7 +1203,7 @@ class Backend(QObject):
         except configparser.Error as exc:
             line = getattr(exc, "lineno", None)
             return dict(error=f"Проверьте строку {line} файла .conf." if line else "Проверьте разделы и повторы в .conf.")
-        except (ValueError, KeyError, StopIteration):
+        except (ValueError, KeyError, StopIteration, TypeError, AttributeError):
             return dict(error="Проверьте разделы Interface и Peer, ключи, адреса и параметры .conf."
                         if from_text else "Укажите IP и порт Endpoint, MTU от 1280 до 9000 и корректные параметры WARP.")
         if raw == original:

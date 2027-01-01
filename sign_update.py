@@ -51,6 +51,9 @@ def main():
         payload=dict(version=args.version, platform='windows-x64', name=archive.name,
                      size=archive.stat().st_size, sha256=hashlib.file_digest(f,'sha256').hexdigest(),
                      player=player['hash'], playerSize=player['bytes'], playerPath=RELEASE.split('/modules-windows/',1)[1])
+    with zipfile.ZipFile(archive) as z:
+        if 'Dare/runtime/COMMIT' in z.namelist():
+            payload['commit']=z.read('Dare/runtime/COMMIT').decode('ascii').strip()
     raw=json.dumps(payload,sort_keys=True,separators=(',',':')).encode()
     from update_signature import evp, verify, c, P, S, B
     if len(key)!=48 or not key.startswith(bytes.fromhex('302e020100300506032b657004220420')):

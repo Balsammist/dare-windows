@@ -136,7 +136,7 @@ class Updates(QObject):
     def state(self):
         info=self.info or {}
         size=info.get('size',0)+(info.get('playerSize',0) if info.get('playerChanged') else 0)
-        return dict(auto=self.auto,preview=self.preview,phase=self.phase,message=self.message,
+        return dict(commit=api.COMMIT[:8],auto=self.auto and not self.preview,preview=self.preview,phase=self.phase,message=self.message,
                     last=time.strftime('%d.%m.%Y %H:%M',time.localtime(self.last)) if self.last else '',
                     version=info.get('version',''),notes=info.get('notes',''),
                     size=f'{size/1048576:.1f} МиБ',player=info.get('playerChanged',False),
@@ -158,7 +158,7 @@ class Updates(QObject):
 
     @Slot()
     def periodic(self):
-        if (self.auto and self.window and not self.window.property('welcoming') and
+        if (self.auto and not self.preview and self.window and not self.window.property('welcoming') and
                 time.time()>=max(self.last+INTERVAL,self.next_attempt) and self.phase in ('idle','error','available')):
             self.check(False)
 
@@ -187,6 +187,8 @@ class Updates(QObject):
         def work():
             try:
                 result=fn()
+            except api.PendingBuild as e:
+                reason=f'dev · {e} — подписанная сборка для этого коммита пока недоступна.'
             except InterruptedError:
                 reason='Загрузка приостановлена. Можно продолжить.'
             except (ValueError,KeyError,TypeError):
@@ -196,6 +198,14 @@ class Updates(QObject):
                         else 'GitHub временно ограничил доступ. Повторите проверку позже.' if getattr(e,'code',0) in (403,429)
                         else 'GitHub недоступен через Dare. Проверьте соединение или смените маршрут.' if port
                         else 'Не удалось связаться с GitHub. Для обновления нужен доступ в интернет. Подключите Dare и повторите попытку.')
+                if str(e)!='space':
+                    import socket, ssl
+                    cause=getattr(e,'reason',e)
+                    code=getattr(e,'code',None)
+                    detail=(f'HTTP {code}' if code else 'истекло время ожидания' if isinstance(cause,TimeoutError)
+                            else 'ошибка TLS' if isinstance(cause,ssl.SSLError)
+                            else 'ошибка DNS' if isinstance(cause,socket.gaierror) else 'ошибка соединения')
+                    reason+=f' ({detail}, '+('через Dare' if port else 'через сеть Windows')+')'
             else:
                 self.done.emit(lambda:success(result))
                 return
@@ -207,7 +217,7 @@ class Updates(QObject):
 
     @Slot(bool)
     def check(self,manual=True):
-        if self.state['busy'] or self.phase=='ready':
+        if (self.preview and not manual) or self.state['busy'] or self.phase=='ready':
             return
         try:
             port=self.port()
@@ -218,12 +228,12 @@ class Updates(QObject):
         self.next_attempt=time.time()+INTERVAL
         previous=(self.info or {}).get('version')
         self.phase='checking'
-        self.show('Проверяем выпуски на GitHub…')
+        self.show('Проверяем '+('dev' if self.preview else 'выпуски')+' на GitHub '+('через Dare…' if port else 'через сеть Windows…'))
         def success(info):
             self.last=int(time.time())
             self.info=info
             self.phase='available' if info else 'idle'
-            self.message='Доступна версия '+info['version'] if info else 'У вас актуальная версия.'
+            self.message='Доступна версия '+info['version'] if info else ('Установлен последний коммит dev.' if self.preview else 'Новых стабильных версий нет.')
             self.persist()
             if info and info['version']!=previous and not manual:
                 self.parent().notice.emit(self.message+' Откройте настройки Dare.')

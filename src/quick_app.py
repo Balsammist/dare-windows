@@ -379,6 +379,7 @@ class Backend(QObject):
             profileBusy=self.profileBusy,
             profileMessage=self.profileMessage,
             candidate=self.pendingProfile(),
+            registrationAfter=actions.registration_after(),
             registrationIssue=worker.snapshot("warp-registration.json").get("reason",""),
             activating=bool(actions.pending_activation()),
             transports=TRANSPORTS,
@@ -530,6 +531,16 @@ class Backend(QObject):
         if k in ("tor", "warp", "history", "background", "probes", "zones"):
             self.update(**{k: v})
 
+    @Slot(QUrl)
+    def chooseDiscord(self, url):
+        from win_discord import Conflict
+        try:
+            with settings_lock():
+                self.discord.select(Path(url.toLocalFile()))
+            self.syncDiscord()
+        except (Conflict, OSError) as exc:
+            self.notice.emit(str(exc) if isinstance(exc, Conflict) else "Проверьте доступ к папке Discord.")
+
     @Slot()
     def syncDiscord(self):
         if not self.discord:
@@ -548,11 +559,13 @@ class Backend(QObject):
                 detail = f"Найден {mode} (Tor Portable). Dare настроит прокси для мода и обновлятора. Прежние настройки и ярлыки можно вернуть."
             else:
                 detail = "Открывайте Discord с привычного значка. Dare настроит прокси для приложения и обновлятора."
+            if bound and self.discord.warning:
+                detail += " " + self.discord.warning
             available = True
         except Exception as exc:
             detail = str(exc) if isinstance(exc, Conflict) else "Не удалось проверить файлы Discord."
             available = False
-        info = dict(bound=bound, available=available, detail=detail)
+        info = dict(folder=str(self.discord.root), bound=bound, available=available, detail=detail)
         if info != self.discordInfo:
             self.discordInfo = info
             if hasattr(self, "visible"):
@@ -567,6 +580,7 @@ class Backend(QObject):
         try:
             with settings_lock():
                 if enabled:
+                    self.discord.skipped.clear()
                     self.discord.apply(load()["port"])
                 else:
                     self.discord.remove()
@@ -1128,7 +1142,7 @@ class Backend(QObject):
         except Exception:
             self.notice.emit("Недопустимый или уже используемый профиль")
             return
-        self.profileJob(i, lambda: actions.accept(SLOTS[i], raw))
+        self.profileJob(i, lambda: actions.accept(SLOTS[i], raw, retry_ports=True))
 
     @Slot(int, result="QVariantList")
     def profileFields(self, i):
@@ -1228,7 +1242,7 @@ class Backend(QObject):
         except (OSError, ValueError, KeyError):
             return False
 
-    def profileJob(self, i, operation, store=True, editing=False):
+    def profileJob(self, i, operation, store=True, editing=False, progress="Проверяем HTTPS и STUN…"):
         from win_modules import present
         if not present("mihomo"):
             self.modules.required.emit()
@@ -1237,7 +1251,7 @@ class Backend(QObject):
         if self.profileBusy or i not in range(len(SLOTS)):
             return
         self.profileBusy = True
-        self.profileMessage = "Проверяем HTTPS и STUN…"
+        self.profileMessage = progress
         self.refresh()
 
         def finish(message, success):
@@ -1273,9 +1287,10 @@ class Backend(QObject):
     @Slot(int, bool)
     @Slot(int, bool, bool)
     def registerProfile(self, i, consent, viaTor=False):
-        if not consent or os.name != "nt" or self.pendingProfile():
+        if not consent or os.name != "nt":
             return
-        self.profileJob(i, lambda: actions.create_device(SLOTS[i], consent=True, via_tor=viaTor))
+        self.profileJob(i, lambda: actions.create_device(SLOTS[i], consent=True, via_tor=viaTor, fresh=True),
+                        progress="Регистрация в Cloudflare через Tor…" if viaTor else "Регистрация в Cloudflare напрямую…")
 
     @Slot(int)
     @Slot(int, bool)

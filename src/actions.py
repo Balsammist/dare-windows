@@ -16,7 +16,7 @@ from pathlib import Path
 
 from model import STATE, ROOT, ports, tor_proxy_port, load, save, wg, validate, settings_lock, SLOTS
 from probe import discord, telegram, curl_check, stun, websocket
-from worker import curl, inspect_warp, DC
+from worker import curl, inspect_warp, DC, warp_endpoints
 
 
 class Problem(ValueError):
@@ -213,6 +213,24 @@ def import_preview(path):
     return check_bridges(text), None
 
 
+def alternatives(node):
+    host = node['server']
+    addr = f'[{host}]' if ':' in host else host
+    for port in (1701, 942, 2408):
+        if port != node['port']:
+            yield addr, port
+    default = json.loads((ROOT/'stockholm-transport.json').read_text())
+    if host != default['address']:
+        yield default['address'], default['port']
+    try:
+        endpoints = warp_endpoints()
+    except OSError:
+        return
+    for ip, port in endpoints[:3]:
+        if ip != host:
+            yield ip, port
+
+
 def accept(slot, raw, *, retry_ports=False, expected=None):
     original = load()
     if expected is not None and original['profiles'].get(slot) != expected:
@@ -220,25 +238,38 @@ def accept(slot, raw, *, retry_ports=False, expected=None):
     cfg = dict(original,profiles=dict(original['profiles']))
     cfg['profiles'][slot] = raw
     validate(cfg)
+    attempts = 1
     results = inspect_warp(raw)
-    if retry_ports:
-        node = wg(raw,slot)
-        for port in (1701,942,2408):
-            if all(v['ok'] for v in results.values()):
+    def passed(data):
+        return data['tcp']['ok'] and data['udp']['ok']
+    if retry_ports and not passed(results):
+        for host, port in alternatives(wg(raw, slot)):
+            candidate = re.sub(r'(?im)^([ \t]*endpoint[ \t]*=[ \t]*)\S+',
+                               lambda m: m[1]+f'{host}:{port}', raw)
+            attempts += 1
+            check = inspect_warp(candidate)
+            if passed(check):
+                cfg['profiles'][slot] = candidate
+                validate(cfg)
+                results = check
                 break
-            if node['port']==port:
-                continue
-            raw = re.sub(r'(?im)^(endpoint\s*=.*:)[0-9]+\s*$',lambda m:m[1]+str(port),raw)
-            results = inspect_warp(raw)
-        cfg['profiles'][slot] = raw
-    if not all(v['ok'] for v in results.values()):
+            if sum(v['ok'] for v in check.values()) > sum(v['ok'] for v in results.values()):
+                results = check
+    if not passed(results):
         tcp = 'подтверждён' if results['tcp']['ok'] else 'нет подтверждения Cloudflare'
         udp = results['udp']
-        raise Problem(f"Профиль не заменён. HTTPS · {tcp}. UDP · {udp.get('received',0)}/{udp.get('sent',3)} ответов STUN. Попробуйте другой порт или повторите проверку.")
+        stats = (f"{udp['received']}/{udp['sent']} ответов STUN" if 'sent' in udp
+                 else 'проверка не завершена')
+        hint = ("Если используете zapret, проверьте, мешает ли он работе WARP."
+                if not results['tcp']['ok'] and not udp['ok'] else "Повторите проверку в другой сети.")
+        raise Problem(f"Профиль не заменён. Попыток · {attempts}. Лучший результат HTTPS · {tcp}. UDP · {stats}. {hint}")
     with settings_lock():
         if load() != original:
             raise Problem('Настройки изменились во время проверки. Повторите сохранение.')
         save(STATE/'settings.json',cfg)
+    if attempts > 1:
+        node = wg(cfg['profiles'][slot],slot)
+        return f"HTTPS и UDP подтверждены. Сохранён адрес {node['server']}, порт {node['port']}."
     return 'Профиль сохранён после проверки TCP и UDP'
 
 
@@ -407,22 +438,38 @@ def diagnostics(port, udp, service=None, cancel=None, progress=None):
                 progress(len(lines),len(jobs),lines[-1],outcome)
     return '\n'.join(lines)
 
+def latest_device():
+    # Retry only the newest registration. An older rejected key must not
+    # resurface after a newer device has been activated and saved.
+    records = (STATE/'devices').glob('*/registration.json')
+    record = max(records, key=lambda p: p.stat().st_mtime_ns, default=None)
+    return record.parent if record else None
+
+
 def pending_candidate():
-    used = {wg(raw,slot)['private-key'] for slot,raw in load()['profiles'].items()}
-    for path in sorted((STATE/'devices').glob('*/candidate.conf'),key=lambda p:p.stat().st_mtime,reverse=True):
-        from model import read_state
-        raw = read_state(path)
+    from model import read_state
+    device = latest_device()
+    if device and (device/'candidate.conf').is_file():
+        raw = read_state(device/'candidate.conf')
+        used = {wg(value,slot)['private-key'] for slot,value in load()['profiles'].items()}
         if wg(raw,'Primary')['private-key'] not in used:
             return raw
 
 
 def pending_activation():
-    for path in (STATE/'devices').glob('*/registration.json'):
-        if (path.parent/'key').exists() and not (path.parent/'candidate.conf').exists():
-            return path.parent
+    device = latest_device()
+    if device and (device/'key').is_file() and not (device/'candidate.conf').exists():
+        return device
 
 
-def create_device(slot, consent=False, direct=True, via_tor=False, resume=False):
+def registration_after():
+    now = time.time()
+    last = max((f.stat().st_mtime for f in (STATE/'devices').glob('*/candidate.conf')
+                if f.is_file()), default=0)
+    return last + 3600 if 0 <= now-last < 3600 else 0
+
+
+def create_device(slot, consent=False, direct=True, via_tor=False, resume=False, fresh=False):
     """Only reachable from the explicit one-device confirmation, never from recovery."""
     import base64
     from urllib.parse import quote
@@ -477,7 +524,7 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
     with (folder/'lock').open('a') as lock:
         file_lock(lock,blocking=False)
         path = pending_activation()
-        if path:
+        if path and not fresh:
             if not resume:
                 raise Problem('Устройство уже создано. Повторите активацию без регистрации.')
             from model import read_state
@@ -488,12 +535,11 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
         else:
             # Only a persisted, validated configuration starts the local cooldown.
             # Old last-attempt files could represent a failed network request.
-            now = time.time()
-            last = max((f.stat().st_mtime for f in folder.glob('*/candidate.conf')
-                        if f.is_file()), default=0)
-            if 0 <= now-last < 3600:
-                left = 60-int((now-last)/60)
-                raise Problem(f'Профиль WARP уже получен. Создать следующий можно через {left} мин. Сохранённый профиль можно проверить сейчас.')
+            after = registration_after()
+            if after:
+                import math
+                left = max(1, math.ceil((after-time.time())/60))
+                raise Problem(f'Профиль WARP уже получен. Создать следующий можно через {left} мин. Проверка и импорт доступны сейчас.')
             try:
                 key, device = new_device(**connection)
             except RuntimeError as exc:

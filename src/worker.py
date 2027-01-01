@@ -289,6 +289,10 @@ def discover():
     # Provider hostname and port from the registration metadata. No account API writes.
     if not internet_ok():
         raise RuntimeError('internet')
+    return warp_endpoints()
+
+
+def warp_endpoints():
     ips = sorted({r[4][0] for r in socket.getaddrinfo('engage.cloudflareclient.com', None, socket.AF_INET)})
     return [(ip,port) for port in (2408,942,1701) for ip in ips[:2] if ipaddress.ip_address(ip).is_global]
 

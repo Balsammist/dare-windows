@@ -73,17 +73,39 @@ def configure_ini(data, port):
     return data[:start] + f"socks5://127.0.0.1:{port}".encode() + data[end:]
 
 
-def configure_link(data, root):
+class UnsupportedLink(Conflict):
+    pass
+
+
+def configure_link(data, root, local):
     # Operate only on a scratch copy. Never interpolate a path or arguments
-    # into PowerShell source. Accept the standard Discord updater only.
+    # into PowerShell source. Only allow known Discord targets and arguments.
     script = r"""
 $ErrorActionPreference='Stop'
-$link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DARE_LINK)
-if ($link.TargetPath -notin @("$env:DARE_CLIENT\Discord.exe","$env:DARE_CLIENT\Update.exe") -or
-    $link.Arguments -notmatch '^\s*--processStart\s+"?Discord\.exe"?\s*$') {exit 3}
-if (!$link.IconLocation -or $link.IconLocation -eq ',0') { $link.IconLocation=$link.TargetPath+',0' }
-$link.TargetPath=$env:DARE_PY
-$link.Arguments='-I -B "'+$env:DARE_LAUNCH+'"'
+# Shell.Application uses Unicode even when the system ANSI code page cannot represent the path.
+$folder=(New-Object -ComObject Shell.Application).Namespace([IO.Path]::GetDirectoryName($env:DARE_LINK))
+$link=$folder.ParseName([IO.Path]::GetFileName($env:DARE_LINK)).GetLink
+$client=$env:DARE_CLIENT
+$target=[Environment]::ExpandEnvironmentVariables($link.Path)
+$arg=([string]$link.Arguments).Trim()
+$mode='updater'
+if ($target -eq "$client\Discord.exe") {
+    if (!$arg) { $mode='direct' }
+} elseif ($target -eq "$client\Update.exe") {
+    $mode='update'
+} elseif ($target -match ('^'+[regex]::Escape($client)+'\\app-\d+(?:\.\d+){1,4}\\Discord\.exe$')) {
+    $mode='app'
+} else {exit 3}
+if ($mode -eq 'app') {
+    if ($arg) {exit 4}
+} elseif ($mode -ne 'direct' -and $arg -notmatch '^--processStart(?:\s+|=)(?:"Discord\.exe"|Discord\.exe)$') {
+    exit 4
+}
+if (!(Test-Path -LiteralPath $target -PathType Leaf)) {exit 3}
+$icon=''
+if ($link.GetIconLocation([ref]$icon) -eq 0 -and !$icon) { $link.SetIconLocation($link.Path,0) }
+$link.Path=$env:DARE_PY
+$link.Arguments='-I -B "'+$env:DARE_LAUNCH+'" "'+$env:DARE_CLIENT+'" '+$mode
 $link.Save()
 """
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
@@ -91,12 +113,16 @@ $link.Save()
         path.write_bytes(data)
         shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                env=dict(os.environ, DARE_LINK=str(path), DARE_CLIENT=str(root),
+                                env=dict(os.environ, LOCALAPPDATA=str(local), DARE_LINK=str(path), DARE_CLIENT=str(root),
                                          DARE_PY=str(Path(__file__).parent / "bin/pythonw.exe"),
                                          DARE_LAUNCH=str(Path(__file__).with_name("launch_discord.py"))),
                                 creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=8)
+        if result.returncode == 3:
+            raise UnsupportedLink("цель ярлыка не найдена в выбранной установке")
+        if result.returncode == 4:
+            raise UnsupportedLink("нестандартные аргументы запуска")
         if result.returncode:
-            raise Conflict("Проверьте команду запуска в ярлыке Discord.")
+            raise Conflict(f"Windows не смогла обработать ярлык Discord (код {result.returncode}).")
         return read(path)
 
 
@@ -104,11 +130,73 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
+def install_root(path):
+    if path.name.lower() in ('discord.exe', 'discord_orig.exe', 'update.exe'):
+        path = path.parent
+    if VERSION.fullmatch(path.name):
+        path = path.parent
+    if not path.is_absolute() or path.drive.startswith(chr(92)):
+        raise Conflict("Выберите локальную папку Discord.")
+    return path
+
+
+def registry_roots():
+    import winreg
+    for key, value in (
+        (r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Discord", "InstallLocation"),
+        (r"Software\Classes\Discord\shell\open\command", ""),
+    ):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+                raw, kind = winreg.QueryValueEx(handle, value)
+            if not isinstance(raw, str):
+                continue
+            raw = os.path.expandvars(raw.strip())
+            if not value:
+                match = re.match(r'^"([^"]+\.exe)"', raw, re.I)
+                if not match or Path(match[1]).name.lower() not in ("discord.exe", "discord_orig.exe"):
+                    continue
+                raw = match[1]
+            yield install_root(Path(raw.strip('"')))
+        except (OSError, ValueError):
+            continue
+
+
 class Binding:
     def __init__(self, local, links=None):
+        self.local = Path(local)
+        self.skipped = {}
+        self.warning = ""
         self.root = Path(local) / "Discord"
         self.links = shortcuts() if links is None else links
         self.file = STATE / BACKUP
+        if links is None:
+            if self.file.exists():
+                try:
+                    self.root = Path(load(BACKUP, {}).get("root", self.root))
+                except (OSError, ValueError, TypeError, AttributeError):
+                    # syncDiscord will report an unreadable backup without blocking startup.
+                    pass
+            else:
+                for root in registry_roots():
+                    if self.installed(self.root):
+                        break
+                    if self.installed(root):
+                        self.root = root
+
+    @staticmethod
+    def installed(root):
+        return (any((root / name).is_file() for name in ("Discord.exe", "Update.exe"))
+                and any(VERSION.fullmatch(p.name) and (p/"Discord.exe").is_file()
+                        for p in root.glob("app-*")))
+
+    def select(self, path):
+        if self.file.exists():
+            raise Conflict("Сначала отвяжите Discord.")
+        root = install_root(path)
+        if not self.installed(root):
+            raise Conflict("Выберите папку установленного Discord с каталогом app-*.")
+        self.root = root
 
     def path(self, name):
         if name in self.links:
@@ -175,7 +263,11 @@ class Binding:
         runtime = str(Path(__file__).parent)
         previous = old.get("files", {})
         rows = previous.copy()
-        for key, data in targets.items():
+        targets = targets.copy()
+        skipped = []
+        labels = {"start": "меню «Пуск»", "desktop": "рабочий стол", "pinned": "панель задач"}
+        self.warning = ""
+        for key, data in list(targets.items()):
             current = encode(data)
             link = key in self.links
             if key in rows:
@@ -183,7 +275,7 @@ class Binding:
                 # Repair only exact known copies. Leave foreign edits alone.
                 if current not in (rows[key]["before"], rows[key]["after"]):
                     raise Conflict("Настройки Discord изменены другой программой.")
-                if link and old.get("runtime") == runtime:
+                if link and old.get("runtime") == runtime and old.get("root") == str(self.root):
                     continue
                 # A missing version may have skipped a port change. Recompute
                 # each ini from its own original bytes, regardless of old.port.
@@ -191,9 +283,31 @@ class Binding:
             else:
                 original = self.copied_original(previous, key, current) or current
             raw = base64.b64decode(original)
-            new = configure_link(raw, self.root) if link else configure_ini(raw, port)
+            if link:
+                # Avoid restarting PowerShell every 30 seconds for unchanged foreign links.
+                signature = (self.root, current)
+                try:
+                    if key in self.skipped and self.skipped[key][0] == signature:
+                        raise UnsupportedLink(self.skipped[key][1])
+                    new = configure_link(raw, self.root, self.local)
+                    self.skipped.pop(key, None)
+                except UnsupportedLink as exc:
+                    if key in previous:
+                        raise
+                    self.skipped[key] = (signature, str(exc))
+                    skipped.append(f"{labels.get(key, key)} — {exc}")
+                    del targets[key]
+                    continue
+            else:
+                new = configure_ini(raw, port)
             rows[key] = dict(before=original, after=encode(new))
-        state = dict(mode=mode, port=port, files=rows, runtime=runtime)
+        if skipped:
+            details = ". ".join(skipped)
+            if not self.links.keys() & targets.keys():
+                self.skipped.clear()
+                raise Conflict(f"Discord не привязан. {details}. Создайте на рабочем столе ярлык Discord для файла Discord.exe из папки app-*.")
+            self.warning = "Без привязки остались ярлыки. " + details + "."
+        state = dict(root=str(self.root), mode=mode, port=port, files=rows, runtime=runtime)
         if old != state or any(encode(data) != rows[key]["after"] for key, data in targets.items()):
             self.commit(old, state, targets)
 

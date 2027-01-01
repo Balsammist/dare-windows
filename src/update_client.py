@@ -164,7 +164,19 @@ def web_check(port,preview,current,head):
         url=web_asset(tag,MANIFEST)
     else:
         url=WEB+'/releases/latest/download/'+MANIFEST
-    signed=read(url,port,4096,True)
+    try:
+        signed=read(url,port,4096,True)
+    except urllib.error.HTTPError as error:
+        # GitHub redirects latest/download to the actual stable tag even when
+        # that historical release predates signed updates. Never infer an
+        # available update or suppress a missing newer manifest from a URL.
+        if not preview and error.code==404:
+            match=re.fullmatch(re.escape(WEB+'/releases/download/')+
+                               r'(v\d{1,8}\.\d{1,8}\.\d{1,8})/'+re.escape(MANIFEST),error.url or '')
+            if match and version(match[1])<=version(current):
+                error.close()
+                return None
+        raise
     info=decode(signed)
     number=version(info['version'])
     if preview:

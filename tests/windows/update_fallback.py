@@ -54,6 +54,17 @@ with patch.object(api,'COMMIT',''):
         rejected(lambda:api.check(port,True,old),api.PendingBuild)
     with patch.object(api,'read',side_effect=[limited(429),signed]):
         rejected(lambda:api.check(port,False,old),ValueError)
+    for code in (403,429):
+        for target in ('v0.6.3','v0.7.0','v0.8.0'):
+            missing=HTTPError(api.web_asset(target,api.MANIFEST),404,'missing',{},None)
+            with patch.object(api,'read',side_effect=[limited(code),missing]) as read:
+                if target=='v0.6.3':
+                    assert api.check(port,False,old) is None
+                else:
+                    rejected(lambda:api.check(port,False,old),HTTPError)
+                assert all(c.args[1]==port for c in read.call_args_list)
+    with patch.object(api,'read',side_effect=[limited(403),limited(404)]):
+        rejected(lambda:api.check(port,False,old),HTTPError)
     with patch.object(api,'read',side_effect=[limited(401)]) as read:
         rejected(lambda:api.check(port,True,old),HTTPError)
         assert read.call_count==1

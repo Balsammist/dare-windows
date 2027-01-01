@@ -4,6 +4,7 @@ No installation of executables, changes to Run, or edits to the account profile.
 import base64
 from functools import lru_cache
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -39,6 +40,7 @@ class Conflict(ValueError):
 def shortcuts():
     roaming = Path(os.environ["APPDATA"]) / "Microsoft"
     return {
+        "programs": roaming / "Windows/Start Menu/Programs/Discord.lnk",
         "start": roaming / "Windows/Start Menu/Programs/Discord Inc/Discord.lnk",
         "pinned": roaming / "Internet Explorer/Quick Launch/User Pinned/TaskBar/Discord.lnk",
         "desktop": Path.home() / "Desktop/Discord.lnk",
@@ -255,17 +257,51 @@ class Binding:
                 raise Conflict("В ярлыке уже задан прокси. Проверьте параметры запуска.")
         return mode, {**ini, **links}
 
-    def apply(self, port):
+    def legacy(self):
+        """Migrate only shortcuts still owned by a matching Dare Quick backup."""
+        from win_platform import PREFIX, reveal
+        path = self.local / "Dare Quick/Dare" / BACKUP
+        if (self.root != self.local / "Discord" or self.file.exists()
+                or STATE != self.local / "Dare Modular/Dare" or not path.is_file()):
+            return {}
+        try:
+            blob = read(path)
+            if not blob.startswith(PREFIX):
+                return {}
+            old = json.loads(reveal(path, blob))
+            rows = old["files"]
+            if Path(old.get("root", self.root)) != self.root or not isinstance(rows, dict):
+                return {}
+            verified = {}
+            for key, row in rows.items():
+                target = self.path(key)
+                if not target.is_file():
+                    continue
+                actual = read(target)
+                if encode(actual) != row["after"]:
+                    continue
+                base64.b64decode(row["before"], validate=True)
+                if key in self.links and "launch_discord.py".encode("utf-16le") not in actual.lower():
+                    continue
+                verified[key] = row
+            return verified if verified.keys() & self.links.keys() else {}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return {}
+
+    def apply(self, port, *, recover_only=False):
         if not PORT_MIN <= port <= BASE_MAX:
             raise ValueError("port")
-        mode, targets = self.detect()
         old = load(BACKUP, {})
+        legacy = {} if old else self.legacy()
+        if recover_only and not legacy:
+            return
+        mode, targets = self.detect()
         runtime = str(Path(__file__).parent)
-        previous = old.get("files", {})
+        previous = old.get("files", legacy)
         rows = previous.copy()
         targets = targets.copy()
         skipped = []
-        labels = {"start": "меню «Пуск»", "desktop": "рабочий стол", "pinned": "панель задач"}
+        labels = {"programs": "корень меню «Пуск»", "start": "меню «Пуск»", "desktop": "рабочий стол", "pinned": "панель задач"}
         self.warning = ""
         for key, data in list(targets.items()):
             current = encode(data)

@@ -552,9 +552,11 @@ class Backend(QObject):
         bound = self.discord.file.exists()
         try:
             port = load()["port"]
-            if bound:
-                with settings_lock():
-                    self.discord.apply(port)
+            with settings_lock():
+                self.discord.apply(port, recover_only=not bound)
+            if not bound and self.discord.file.exists():
+                bound = True
+                self.discordTimer.start()
             mode, _ = self.discord.detect()
             if bound:
                 detail = f"{mode} · SOCKS5 127.0.0.1:{port}. Запускайте Discord после подключения Dare."

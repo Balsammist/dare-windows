@@ -83,7 +83,7 @@ if ($link.TargetPath -notin @("$env:DARE_CLIENT\Discord.exe","$env:DARE_CLIENT\U
     $link.Arguments -notmatch '^\s*--processStart\s+"?Discord\.exe"?\s*$') {exit 3}
 if (!$link.IconLocation -or $link.IconLocation -eq ',0') { $link.IconLocation=$link.TargetPath+',0' }
 $link.TargetPath=$env:DARE_PY
-$link.Arguments='-I -B "'+$env:DARE_LAUNCH+'"'
+$link.Arguments='-I -B "'+$env:DARE_LAUNCH+'" "'+$env:DARE_CLIENT+'"'
 $link.Save()
 """
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
@@ -104,11 +104,70 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
+def install_root(path):
+    if path.name.lower() in ('discord.exe', 'discord_orig.exe', 'update.exe'):
+        path = path.parent
+    if VERSION.fullmatch(path.name):
+        path = path.parent
+    if not path.is_absolute() or path.drive.startswith(chr(92)):
+        raise Conflict("Выберите локальную папку Discord.")
+    return path
+
+
+def registry_roots():
+    import winreg
+    for key, value in (
+        (r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Discord", "InstallLocation"),
+        (r"Software\Classes\Discord\shell\open\command", ""),
+    ):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+                raw, kind = winreg.QueryValueEx(handle, value)
+            if not isinstance(raw, str):
+                continue
+            raw = os.path.expandvars(raw.strip())
+            if not value:
+                match = re.match(r'^"([^"]+\.exe)"', raw, re.I)
+                if not match or Path(match[1]).name.lower() not in ("discord.exe", "discord_orig.exe"):
+                    continue
+                raw = match[1]
+            yield install_root(Path(raw.strip('"')))
+        except (OSError, ValueError):
+            continue
+
+
 class Binding:
     def __init__(self, local, links=None):
         self.root = Path(local) / "Discord"
         self.links = shortcuts() if links is None else links
         self.file = STATE / BACKUP
+        if links is None:
+            if self.file.exists():
+                try:
+                    self.root = Path(load(BACKUP, {}).get("root", self.root))
+                except (OSError, ValueError, TypeError, AttributeError):
+                    # syncDiscord will report an unreadable backup without blocking startup.
+                    pass
+            else:
+                for root in registry_roots():
+                    if self.installed(self.root):
+                        break
+                    if self.installed(root):
+                        self.root = root
+
+    @staticmethod
+    def installed(root):
+        return (any((root / name).is_file() for name in ("Discord.exe", "Update.exe"))
+                and any(VERSION.fullmatch(p.name) and (p/"Discord.exe").is_file()
+                        for p in root.glob("app-*")))
+
+    def select(self, path):
+        if self.file.exists():
+            raise Conflict("Сначала отвяжите Discord.")
+        root = install_root(path)
+        if not self.installed(root):
+            raise Conflict("Выберите папку установленного Discord с каталогом app-*.")
+        self.root = root
 
     def path(self, name):
         if name in self.links:
@@ -183,7 +242,7 @@ class Binding:
                 # Repair only exact known copies. Leave foreign edits alone.
                 if current not in (rows[key]["before"], rows[key]["after"]):
                     raise Conflict("Настройки Discord изменены другой программой.")
-                if link and old.get("runtime") == runtime:
+                if link and old.get("runtime") == runtime and old.get("root") == str(self.root):
                     continue
                 # A missing version may have skipped a port change. Recompute
                 # each ini from its own original bytes, regardless of old.port.
@@ -193,7 +252,7 @@ class Binding:
             raw = base64.b64decode(original)
             new = configure_link(raw, self.root) if link else configure_ini(raw, port)
             rows[key] = dict(before=original, after=encode(new))
-        state = dict(mode=mode, port=port, files=rows, runtime=runtime)
+        state = dict(root=str(self.root), mode=mode, port=port, files=rows, runtime=runtime)
         if old != state or any(encode(data) != rows[key]["after"] for key, data in targets.items()):
             self.commit(old, state, targets)
 

@@ -515,6 +515,16 @@ class Backend(QObject):
         if k in ("tor", "warp", "history", "background", "probes", "zones"):
             self.update(**{k: v})
 
+    @Slot(QUrl)
+    def chooseDiscord(self, url):
+        from win_discord import Conflict
+        try:
+            with settings_lock():
+                self.discord.select(Path(url.toLocalFile()))
+            self.syncDiscord()
+        except (Conflict, OSError) as exc:
+            self.notice.emit(str(exc) if isinstance(exc, Conflict) else "Проверьте доступ к папке Discord.")
+
     @Slot()
     def syncDiscord(self):
         if not self.discord:
@@ -537,7 +547,7 @@ class Backend(QObject):
         except Exception as exc:
             detail = str(exc) if isinstance(exc, Conflict) else "Не удалось проверить файлы Discord."
             available = False
-        info = dict(bound=bound, available=available, detail=detail)
+        info = dict(folder=str(self.discord.root), bound=bound, available=available, detail=detail)
         if info != self.discordInfo:
             self.discordInfo = info
             if hasattr(self, "visible"):
@@ -1102,7 +1112,7 @@ class Backend(QObject):
         except Exception:
             self.notice.emit("Недопустимый или уже используемый профиль")
             return
-        self.profileJob(i, lambda: actions.accept(SLOTS[i], raw))
+        self.profileJob(i, lambda: actions.accept(SLOTS[i], raw, retry_ports=True))
 
     @Slot(int, result="QVariantList")
     def profileFields(self, i):

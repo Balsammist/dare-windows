@@ -16,7 +16,7 @@ from pathlib import Path
 
 from model import STATE, ROOT, ports, tor_proxy_port, load, save, wg, validate, settings_lock, SLOTS
 from probe import discord, telegram, curl_check, stun, websocket
-from worker import curl, inspect_warp, DC
+from worker import curl, inspect_warp, DC, warp_endpoints
 
 
 class Problem(ValueError):
@@ -213,6 +213,24 @@ def import_preview(path):
     return check_bridges(text), None
 
 
+def alternatives(node):
+    host = node['server']
+    addr = f'[{host}]' if ':' in host else host
+    for port in (1701, 942, 2408):
+        if port != node['port']:
+            yield addr, port
+    default = json.loads((ROOT/'stockholm-transport.json').read_text())
+    if host != default['address']:
+        yield default['address'], default['port']
+    try:
+        endpoints = warp_endpoints()
+    except OSError:
+        return
+    for ip, port in endpoints[:3]:
+        if ip != host:
+            yield ip, port
+
+
 def accept(slot, raw, *, retry_ports=False, expected=None):
     original = load()
     if expected is not None and original['profiles'].get(slot) != expected:
@@ -220,25 +238,36 @@ def accept(slot, raw, *, retry_ports=False, expected=None):
     cfg = dict(original,profiles=dict(original['profiles']))
     cfg['profiles'][slot] = raw
     validate(cfg)
+    attempts = 1
     results = inspect_warp(raw)
-    if retry_ports:
-        node = wg(raw,slot)
-        for port in (1701,942,2408):
-            if all(v['ok'] for v in results.values()):
+    def passed(data):
+        return data['tcp']['ok'] and data['udp']['ok']
+    if retry_ports and not passed(results):
+        for host, port in alternatives(wg(raw, slot)):
+            candidate = re.sub(r'(?im)^([ \t]*endpoint[ \t]*=[ \t]*)\S+',
+                               lambda m: m[1]+f'{host}:{port}', raw)
+            attempts += 1
+            check = inspect_warp(candidate)
+            if passed(check):
+                cfg['profiles'][slot] = candidate
+                validate(cfg)
+                results = check
                 break
-            if node['port']==port:
-                continue
-            raw = re.sub(r'(?im)^(endpoint\s*=.*:)[0-9]+\s*$',lambda m:m[1]+str(port),raw)
-            results = inspect_warp(raw)
-        cfg['profiles'][slot] = raw
-    if not all(v['ok'] for v in results.values()):
+            if sum(v['ok'] for v in check.values()) > sum(v['ok'] for v in results.values()):
+                results = check
+    if not passed(results):
         tcp = 'подтверждён' if results['tcp']['ok'] else 'нет подтверждения Cloudflare'
         udp = results['udp']
-        raise Problem(f"Профиль не заменён. HTTPS · {tcp}. UDP · {udp.get('received',0)}/{udp.get('sent',3)} ответов STUN. Попробуйте другой порт или повторите проверку.")
+        stats = (f"{udp['received']}/{udp['sent']} ответов STUN" if 'sent' in udp
+                 else 'проверка не завершена')
+        raise Problem(f"Профиль не заменён. Попыток · {attempts}. Лучший результат HTTPS · {tcp}. UDP · {stats}. Проверьте доступность UDP в другой сети.")
     with settings_lock():
         if load() != original:
             raise Problem('Настройки изменились во время проверки. Повторите сохранение.')
         save(STATE/'settings.json',cfg)
+    if attempts > 1:
+        node = wg(cfg['profiles'][slot],slot)
+        return f"HTTPS и UDP подтверждены. Сохранён адрес {node['server']}, порт {node['port']}."
     return 'Профиль сохранён после проверки TCP и UDP'
 
 

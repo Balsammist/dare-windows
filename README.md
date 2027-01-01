@@ -2,7 +2,7 @@
 
 Локальный HTTP/SOCKS5-прокси с Tor и WARP. Dare подбирает мосты, проверяет доступность сервисов и выбирает маршрут для новых подключений. У каждого приложения можно оставить свои настройки сети.
 
-**Dare 0.6.0 · Windows x64** · [Установщик](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Setup-x64.exe) · [Portable](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Portable-x64.zip) · [SHA-256](https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/SHA256SUMS.txt)
+**Dare 0.6.1 · Windows x64** · [Установщик](https://github.com/Balsammist/dare-windows/releases/download/v0.6.1/Dare-Setup-x64.exe) · [Portable](https://github.com/Balsammist/dare-windows/releases/download/v0.6.1/Dare-Portable-x64.zip) · [SHA-256](https://github.com/Balsammist/dare-windows/releases/download/v0.6.1/SHA256SUMS.txt)
 
 ## Запуск
 

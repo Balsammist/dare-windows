@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from model import PORT_MIN, BASE_MAX, INTERNAL_PORTS
 
 LOCAL = Path(os.environ["LOCALAPPDATA"])
-STATE = LOCAL / "Dare Quick/Dare"
+app = Path(__file__).resolve().parent.parent
+STATE = (app / "Data" if (app / "portable.flag").exists() else LOCAL / "Dare Modular") / "Dare"
 
 
 def check_proxy(port):
@@ -47,7 +49,11 @@ def main():
         port = status["port"]
         if not (STATE / "discord-binding.json").is_file() or not PORT_MIN <= port <= BASE_MAX:
             raise ValueError("binding")
-        launch(LOCAL / "Discord", port)
+        # Password-protected Portable profiles are unlocked only in the GUI.
+        root = Path(sys.argv[1]) if len(sys.argv) == 2 else LOCAL / "Discord"
+        if not root.is_absolute() or root.drive.startswith(chr(92)) or root.is_symlink() or root.is_junction():
+            raise ValueError("folder")
+        launch(root, port)
     except (OSError, KeyError, TypeError, ValueError, HTTPException):
         ctypes.windll.user32.MessageBoxW(None, "Подключите Dare и откройте Discord заново.", "Discord · Dare", 0x30)
         return 1

@@ -1,0 +1,53 @@
+name: Dare 0.6.1
+on:
+  push:
+    branches: [hotfix/0.6.1]
+    tags: [v0.6.1]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Windows shell links and rollback in an isolated profile
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'DareTest'
+          New-Item -ItemType Directory $dir
+          curl.exe -fsSL --retry 3 https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Portable-x64.zip -o base.zip
+          if ((Get-FileHash base.zip).Hash -ne '1e73c00c171c417a694b7c6435c2baa39a2796d11dc005fc9d297eda06238428') {throw 'Base hash'}
+          tar -xf base.zip -C $dir
+          $runtime = "$dir\Dare\runtime"
+          Get-Content native/app-files.txt | ForEach-Object {Copy-Item "src/$_" "$runtime/$_" -Force}
+          $env:TEMP = $env:TMP = $dir
+          $env:LOCALAPPDATA = "$dir\User"
+          $env:APPDATA = "$dir\Roaming"
+          New-Item -ItemType Directory $env:LOCALAPPDATA,$env:APPDATA
+          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/discord_binding.py
+          if ($LASTEXITCODE) {throw 'Discord test'}
+  release:
+    needs: windows
+    if: github.ref == 'refs/tags/v0.6.1'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: |
+          python -B tests/hotfix.py
+          sudo apt-get update
+          sudo apt-get install -y nsis
+          curl -fsSL --retry 3 https://github.com/Balsammist/dare-windows/releases/download/v0.6.0/Dare-Portable-x64.zip -o base.zip
+          echo "1e73c00c171c417a694b7c6435c2baa39a2796d11dc005fc9d297eda06238428  base.zip" | sha256sum -c
+          unzip -q base.zip -d base
+          python -B build.py base/Dare out --nsis /usr
+          cd out/Release
+          sha256sum -c SHA256SUMS.txt
+          gh release create v0.6.1 --verify-tag --title 'Dare 0.6.1 для Windows x64' --notes 'WARP проверяет дополнительные адреса и порты при регистрации и импорте. Для созданного устройства нажмите «Повторить проверку». Discord Stable теперь ищется и в реестре. Папку можно выбрать в настройках. Исправлен запуск через ярлыки в установленной и Portable-версиях. Установщик без подписи Authenticode.' Dare-Portable-x64.zip Dare-Setup-x64.exe SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}

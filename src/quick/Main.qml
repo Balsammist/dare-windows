@@ -258,7 +258,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.7.0-beta.3"
+    readonly property string versionLabel:"0.7.0-beta.4"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -2116,16 +2116,33 @@ ApplicationWindow {
             Note {text:"1. Подключите Dare и оставьте его открытым.\n2. В настройках нужного приложения откройте «Прокси» и выберите HTTP или SOCKS5.\n3. Введите адрес и порт. Логин и пароль оставьте пустыми."}
             Tile {text:"127.0.0.1";detail:"Адрес на этом компьютере";endSymbol:"\ue14d";onClicked:app.copy(text)}
             Tile {text:proxyHelp.port;detail:"Порт";endSymbol:"\ue14d";onClicked:app.copy(text)}
-            Note {text:"Если приложение просит одну ссылку, скопируйте её ниже."}
+            Note {text:"Для TUN в Throne выберите SOCKS5 и исключите из захвата процессы Dare. Оставьте TUN Dare выключенным. Не направляйте Tor обратно в этот же прокси."}
             Flow {
                 Layout.fillWidth:true;spacing:8
                 ActionButton {text:"HTTP";onClicked:app.copy("http://"+proxyHelp.host)}
+                ActionButton {text:"Для Throne";onClicked:{proxyHelp.close();throneHelp.open()}}
                 ActionButton {text:"SOCKS5";onClicked:app.copy("socks5://"+proxyHelp.host)}
                 ActionButton {text:"Готово";kind:"filled";onClicked:proxyHelp.close()}
             }
         }
     }
 
+    Sheet {
+        id:throneHelp
+        readonly property string processes:"mihomo.exe\ntor.exe\nlyrebird.exe\nconjure-client.exe"
+        ColumnLayout {
+            anchors.fill:parent;spacing:10
+            Heading {text:"TUN в Throne";font.pixelSize:22}
+            Note {text:"Укажите SOCKS5 "+proxyHelp.host+" в Throne. Выключите TUN Dare. В правилах Throne перед общим маршрутом отправьте эти процессы напрямую (Direct)."}
+            Note {text:throneHelp.processes}
+            Note {text:"Исключения по имени затрагивают и другие копии этих программ. Если доступен выбор пути, укажите файлы из папки Dare."}
+            Note {text:"Для обратной схемы выключите TUN Throne. TUN Dare уже исключает ThroneCore и sing-box."}
+            RowLayout {
+                ActionButton {text:"Скопировать имена";onClicked:app.copy(throneHelp.processes)}
+                ActionButton {text:"Готово";kind:"filled";onClicked:throneHelp.close()}
+            }
+        }
+    }
     component Sheet: Popup {
         id:sheet
         width:Math.min(app.width-48,560)
@@ -2203,7 +2220,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill:parent;spacing:14
             Heading {text:"Включить системный TUN?";font.pixelSize:22}
-            Note {text:"Экспериментальная функция. Dare изменит маршруты и DNS Windows для всех приложений. Соединения могут прерваться. Не включайте одновременно с другим VPN."}
+            Note {text:"Dare изменит маршруты и DNS Windows. Отключите другие TUN. SSH, ядра Throne и известные торрент-клиенты пойдут напрямую. Пиры смогут видеть ваш IP."}
             Note {text:"Windows запросит права для DareTun.exe. При выходе или перезапуске прокси TUN отключится. Трафик снова сможет идти напрямую."}
             RowLayout {
                 Layout.alignment:Qt.AlignRight

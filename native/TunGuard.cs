@@ -112,6 +112,21 @@ rules:
   - PROCESS-NAME,tor.exe,DIRECT
   - PROCESS-NAME,lyrebird.exe,DIRECT
   - PROCESS-NAME,conjure-client.exe,DIRECT
+  - PROCESS-NAME,Throne.exe,DIRECT
+  - PROCESS-NAME,ThroneCore.exe,DIRECT
+  - PROCESS-NAME,sing-box.exe,DIRECT
+  - PROCESS-NAME,xray.exe,DIRECT
+  - PROCESS-NAME,v2ray.exe,DIRECT
+  - PROCESS-NAME,qbittorrent.exe,DIRECT
+  - PROCESS-NAME,qbittorrent-nox.exe,DIRECT
+  - PROCESS-NAME,utorrent.exe,DIRECT
+  - PROCESS-NAME,bittorrent.exe,DIRECT
+  - PROCESS-NAME,transmission-qt.exe,DIRECT
+  - PROCESS-NAME,transmission-daemon.exe,DIRECT
+  - PROCESS-NAME,deluge.exe,DIRECT
+  - PROCESS-NAME,deluged.exe,DIRECT
+  - PROCESS-NAME,tixati.exe,DIRECT
+  - PROCESS-NAME,biglybt.exe,DIRECT
   - PROCESS-NAME,ssh.exe,DIRECT
   - DST-PORT,22,DIRECT
   - MATCH,Dare

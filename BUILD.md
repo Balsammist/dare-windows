@@ -1,5 +1,7 @@
 # Сборка Dare для Windows x64
 
+Для сборки DareTun.exe из исходников нужен PowerShell 7.5.3 x64 с Roslyn. При несовпадении версии компилятора контрольная сумма может отличаться. Сборщик проверяет результат перед упаковкой.
+
 В чистую папку распакуйте Dare-Portable-x64.zip из релиза v0.6.0 после сверки SHA256SUMS.txt. В PowerShell из корня репозитория выполните команду ниже. Путь build/base/Dare должен содержать Dare.exe. Для установщика укажите каталог NSIS с Bin/makensis.exe или опустите параметр --nsis, если нужен только Portable.
 
     .\build\base\Dare\runtime\bin\python.exe -I -B -X utf8 build.py build/base/Dare build/out --nsis build/nsis

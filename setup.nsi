@@ -9,7 +9,7 @@ Name "Dare"
 OutFile "${WORK}\Release\Dare-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Dare"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DareModular"
-InstallDirRegKey HKCU "${KEY}" "InstallLocation"
+Var PreviousDir
 !include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 !define MUI_ABORTWARNING
@@ -61,8 +61,27 @@ Function FolderPage
   Pop $FolderPreview
   ${NSD_OnChange} $FolderInput RefreshPath
   ${NSD_OnChange} $FolderName RefreshPath
+  ReadRegStr $PreviousDir HKCU "${KEY}" "InstallLocation"
+  StrCmp $PreviousDir "" show
+  IfFileExists "$PreviousDir\Dare.exe" 0 show
+  IfFileExists "$PreviousDir\Uninstall.exe" 0 show
+  IfFileExists "$PreviousDir\portable.flag" show 0
+  ReadRegStr $0 HKCU "${KEY}" "DisplayIcon"
+  StrCmp $0 "$PreviousDir\Dare.exe" 0 show
+  ${NSD_CreateButton} 0 130u 100% 16u "Обновить в прежней папке"
+  Pop $0
+  ${NSD_OnClick} $0 UsePrevious
+  show:
   Call ShowPath
   nsDialogs::Show
+FunctionEnd
+
+Function UsePrevious
+  Pop $0
+  ${GetParent} "$PreviousDir" $5
+  ${GetFileName} "$PreviousDir" $6
+  ${NSD_SetText} $FolderInput "$5"
+  ${NSD_SetText} $FolderName "$6"
 FunctionEnd
 
 Function RefreshPath
@@ -87,7 +106,6 @@ Function BrowseFolder
   Pop $0
   StrCmp $0 error done
   ${NSD_SetText} $FolderInput "$0"
-  ${NSD_SetText} $FolderName "Dare"
   done:
 FunctionEnd
 
@@ -98,6 +116,38 @@ Function CheckFolder
   StrCpy $4 $2 1 -1
   StrCmp $4 "." reject
   StrCmp $4 " " reject
+  StrCpy $4 0
+  StrCpy $6 ""
+  basename:
+    StrCpy $5 $2 1 $4
+    StrCmp $5 "" reserved
+    StrCmp $5 "." reserved
+    StrCpy $6 "$6$5"
+    IntOp $4 $4 + 1
+    Goto basename
+  reserved:
+    StrCmp $6 "CON" reject
+    StrCmp $6 "PRN" reject
+    StrCmp $6 "AUX" reject
+    StrCmp $6 "NUL" reject
+    StrCmp $6 "COM1" reject
+    StrCmp $6 "COM2" reject
+    StrCmp $6 "COM3" reject
+    StrCmp $6 "COM4" reject
+    StrCmp $6 "COM5" reject
+    StrCmp $6 "COM6" reject
+    StrCmp $6 "COM7" reject
+    StrCmp $6 "COM8" reject
+    StrCmp $6 "COM9" reject
+    StrCmp $6 "LPT1" reject
+    StrCmp $6 "LPT2" reject
+    StrCmp $6 "LPT3" reject
+    StrCmp $6 "LPT4" reject
+    StrCmp $6 "LPT5" reject
+    StrCmp $6 "LPT6" reject
+    StrCmp $6 "LPT7" reject
+    StrCmp $6 "LPT8" reject
+    StrCmp $6 "LPT9" reject
   StrCpy $4 0
   nextchar:
     StrCpy $5 $2 1 $4
@@ -217,7 +267,7 @@ Section
   IfFileExists "$SMPROGRAMS\Dare.lnk" +2 0
   CreateShortcut "$SMPROGRAMS\Dare.lnk" "$INSTDIR\Dare.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Dare"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.7.0-beta.3"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.7.0-beta.4"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Dare.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from update_signature import verify
 
-VERSION = '0.7.0-beta.3'
+VERSION = '0.7.0-beta.4'
 REPO = 'https://api.github.com/repositories/1517067364'
 ZIP = 'Dare-Portable-x64.zip'
 MANIFEST = 'Dare-Windows-x64.json'

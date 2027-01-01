@@ -25,7 +25,12 @@ def build(base, out, nsis):
         return target
     for line in (root/'native/distribution.sha256').read_text('utf8').splitlines():
         expected, name = line.split('  ', 1)
-        if digest(copy(base/name, name)) != expected:
+        source = base/name
+        if name == 'runtime/DareTun.exe' and (not source.exists() or digest(source) != expected):
+            source = out/'DareTun.exe'
+            subprocess.run(['pwsh','-NoProfile','-File',root/'native/compile-tun.ps1',
+                            '-Output',source.resolve()],check=True,timeout=60)
+        if digest(copy(source, name)) != expected:
             raise ValueError(name)
     for name in (root/'native/app-files.txt').read_text('utf8').splitlines():
         copy(root/'src'/name, 'runtime/'+name)

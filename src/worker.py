@@ -149,7 +149,7 @@ def free_ports(cfg, *, exclude=()):
 
 
 @contextmanager
-def core(cfg, directory):
+def core(cfg, directory, *, retained=False):
     # Open-file-description locks work across threads and processes on Linux.
     with ExitStack() as stack:
         for slot, raw in cfg['profiles'].items() if cfg['warp'] else ():
@@ -157,12 +157,12 @@ def core(cfg, directory):
             fd = stack.enter_context((STATE/'leases').open('ab'))
             offset = int.from_bytes(hashlib.sha256(key.encode()).digest()[:7], 'big')
             file_lock(fd,blocking=False,offset=offset)
-        yield stack.enter_context(_core(cfg, directory))
+        yield stack.enter_context(_core(cfg, directory, retained=retained))
 
 
 @contextmanager
-def _core(cfg, directory):
-    free_ports(cfg)
+def _core(cfg, directory, *, retained=False):
+    free_ports(cfg, exclude=(cfg['port']+1,) if retained else ())
     data = profile(cfg, secrets.token_hex(32))
     # A file provider per key lets Mihomo replace one dead endpoint without
     # restarting the proxy, a healthy peer, or Tor. Probes keep using IN-NAME.
@@ -511,18 +511,42 @@ def session_matches(cfg, current):
     ignored = ('tray','close_action','login','login_hidden','login_connect')
     if os.name=='nt':
         ignored += BRIDGE_FIELDS + ('tun',)
+        if not cfg['profiles'] and not current['profiles']:
+            ignored += ('warp',)
     return all(cfg.get(k)==current.get(k) for k in cfg.keys() | current.keys() if k not in ignored)
 
 
-def session(cfg):
+class TorLease:
+    # Owned by one runner. Only a WARP change may reuse this exact Tor child.
+    def __init__(self):
+        self.stack = ExitStack()
+        self.process = None
+
+    def matches(self, cfg):
+        return (self.process is not None and self.process.poll() is None
+                and all(self.settings.get(k) == cfg.get(k)
+                        for k in self.settings.keys() | cfg.keys()
+                        if k not in ('profiles', 'warp')))
+
+    def close(self):
+        self.process = None
+        self.stack.close()
+
+
+def session(cfg, lease=None):
     validate(cfg)
     if not (cfg['tor'] or (cfg['warp'] and cfg['profiles'])):
         raise RuntimeError('empty')
     with ExitStack() as stack:
-        (STATE/'tor/progress.json').unlink(missing_ok=True)
+        reuse = lease is not None and lease.matches(cfg)
+        if not reuse:
+            if lease is not None:
+                lease.close()
+            (STATE/'tor/progress.json').unlink(missing_ok=True)
         (STATE/'request.json').unlink(missing_ok=True)
-        data, control, process = stack.enter_context(core(cfg, STATE))
-        tor_stack = stack.enter_context(ExitStack())
+        router = core(cfg, STATE, retained=True) if reuse else core(cfg, STATE)
+        data, control, process = stack.enter_context(router)
+        tor_stack = stack.enter_context(lease.stack if reuse else ExitStack())
         builtin_attempt=0
         active_builtin=None
         confirmed_builtin=False
@@ -541,11 +565,17 @@ def session(cfg):
             if os.name=='nt' and cfg['mode']=='smart' and not recovery.selected:
                 active_builtin=builtin_attempt
                 builtin_attempt+=1
+            tor_stack.callback(torlog.event,'closed')
             return tor_stack.enter_context(child(args,events=True))
         if cfg['tor']:
-            recovery=Recovery(cfg,time.monotonic())
-            stack.callback(torlog.event,'closed')
-            tor=launch()
+            if reuse:
+                tor, recovery = lease.process, lease.recovery
+                recovery.cfg = cfg
+                builtin_attempt, active_builtin, confirmed_builtin = lease.batches
+                lease.process = None
+            else:
+                recovery=Recovery(cfg,time.monotonic())
+                tor=launch()
         else:
             tor=None
         if os.name=='nt' and cfg['tor']:
@@ -728,6 +758,12 @@ def session(cfg):
                 if wake.wait(.4) or process.poll() is not None or (tor and tor.poll() is not None):
                     break
 
+        if tor and lease is not None and not stop.is_set() and tor.poll() is None:
+            lease.settings = cfg
+            lease.process, lease.recovery = tor, recovery
+            lease.batches = builtin_attempt, active_builtin, confirmed_builtin
+            lease.stack = tor_stack.pop_all()
+
 
 def main():
     os.umask(0o077)
@@ -742,6 +778,15 @@ def main():
 
 
 def run_sessions():
+    lease = TorLease() if os.name == 'nt' else None
+    try:
+        _run_sessions(lease)
+    finally:
+        if lease is not None:
+            lease.close()
+
+
+def _run_sessions(lease):
     pause = 1
     cfg = {}
     while not stop.is_set():
@@ -753,11 +798,13 @@ def run_sessions():
                 cfg['tun'] = False
             if not cfg['tun'] and Path('/sys/class/net/dare0').exists():
                 command(0)
-            session(cfg)
+            session(cfg, lease)
             if cfg.get('tun') and not stop.is_set() and not load()['tun']:
                 command(0)
             pause = 1
         except Exception as error:
+            if lease is not None:
+                lease.close()
             code = str(error) if type(error) is RuntimeError else 'config'
             if isinstance(error, OSError) and (error.errno == 98 or getattr(error,'winerror',None)==10048):
                 code = 'port'

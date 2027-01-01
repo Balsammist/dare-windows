@@ -209,3 +209,27 @@ for target, args, mode in [
     client.remove()
     assert links["start"].read_bytes() == stock and links["pinned"].read_bytes() == original
 print("Direct, versioned, updater and stale pinned links OK")
+
+# A regenerated stock link differs byte-for-byte even when its path is unchanged.
+links["pinned"].unlink()
+client.apply(old)
+links["start"].write_bytes(stock)
+def recreate(arguments):
+    subprocess.run([shell,"-NoProfile","-NonInteractive","-Command",
+                    script.replace("$l.Save()", "$l.Description='Updated'; $l.Arguments=[string]$env:ARGS; $l.Save()")],
+                   env=dict(os.environ,LINK=str(links["start"]),EXE=str(moved/"Discord.exe"),ARGS=arguments),
+                   check=True,timeout=10)
+recreate("--foreign")
+foreign=links["start"].read_bytes()
+try:
+    client.apply(old)
+    raise AssertionError("unexpected arguments accepted")
+except d.UnsupportedLink:
+    assert links["start"].read_bytes()==foreign
+recreate("")
+updated=links["start"].read_bytes()
+client.apply(old)
+assert links["start"].read_bytes()!=updated
+client.remove()
+assert links["start"].read_bytes()==updated
+print("Regenerated stock Discord link adopted, external arguments rejected, exact restore OK")

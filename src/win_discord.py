@@ -320,15 +320,16 @@ class Binding:
         for key, data in list(targets.items()):
             current = encode(data)
             link = key in self.links
-            if key in rows:
-                # A Discord update can restore the stock link or original ini.
-                # Repair only exact known copies. Leave foreign edits alone.
-                if current not in (rows[key]["before"], rows[key]["after"]):
+            if key in rows and current not in (rows[key]["before"], rows[key]["after"]):
+                if not link:
                     raise Conflict("Настройки Discord изменены другой программой.")
+                # Discord regenerates Programs/Discord.lnk with fresh shell
+                # metadata. Validate the replacement through configure_link
+                # before adopting its exact bytes as the new unbind target.
+                original = current
+            elif key in rows:
                 if link and old.get("runtime") == runtime and old.get("root") == str(self.root):
                     continue
-                # A missing version may have skipped a port change. Recompute
-                # each ini from its own original bytes, regardless of old.port.
                 original = rows[key]["before"]
             else:
                 original = self.copied_original(previous, key, current) or current

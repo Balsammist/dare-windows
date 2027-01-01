@@ -21,7 +21,7 @@ ApplicationWindow {
     property bool welcoming:firstRun
     property double warpClock:Date.now()
     readonly property int warpWait:Math.max(0,Math.ceil((cfg.registrationAfter*1000-warpClock)/60000))
-    readonly property string warpDelay:"Новый профиль можно создать через "+warpWait+" мин. Импорт и проверка доступны сейчас."
+    readonly property string warpDelay:"Cloudflare уже выдал конфигурацию. Следующая регистрация через "+warpWait+" мин. Проверка и импорт доступны сейчас."
     Timer {
         running:app.warpWait>0
         interval:1000;repeat:true
@@ -165,13 +165,15 @@ ApplicationWindow {
                                         text:tour.viaTor?"Создать новый через Tor":"Создать новый профиль"
                                         onClicked:{registration.torRetry=tour.viaTor;registration.slot=0;present(registration)}
                                     }
-                                    ActionButton {objectName:"importFirst";text:"Импортировать .conf";onClicked:{profileFile.slot=0;present(profileFile)}}
+                                    ActionButton {objectName:"importFirst";text:"Импорт .conf или JSON";onClicked:{profileFile.slot=0;present(profileFile)}}
                                     ActionButton {
                                         visible:app.cfg.candidate
                                         text:app.cfg.activating?"Завершить активацию":"Проверить полученный профиль"
                                         onClicked:backend.retryProfile(0,tour.viaTor)
                                     }
                                     ActionButton {text:"Вставить wg://";onClicked:backend.pasteProfile(0)}
+                                    ActionButton {visible:app.cfg.draft.slot===0 && !app.cfg.candidate;text:"Проверить черновик";onClicked:backend.useDraft(0,false)}
+                                    ActionButton {visible:app.cfg.draft.slot===0 && app.cfg.draft.tcp;text:"Сохранить для TCP…";onClicked:present(tcpOffer)}
                                 }
                                 Note {visible:tour.profileReady && app.cfg.warp;text:app.net.warpMs?"WARP подключён · "+app.net.warpMs:app.net.warp;color:app.net.warpMs?app.mint:app.primary}
                                 ActionButton {
@@ -1118,6 +1120,19 @@ ApplicationWindow {
             }
         }
     }
+    Sheet {
+        id:tcpOffer
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            Heading {text:"Сохранить профиль для TCP?"}
+            Note {text:"Dare ещё раз проверит HTTPS. Если WARP подтверждён, черновик заменит "+(app.cfg.draft.slot===0?"основной":"запасной")+" профиль."}
+            Note {text:"Для UDP нужен работающий выход WARP. До подтверждения Dare выберет доступный резерв или заблокирует UDP. Голосовые вызовы могут не работать."}
+            RowLayout {
+                ActionButton {text:"Отмена";onClicked:tcpOffer.close()}
+                ActionButton {text:"Проверить и сохранить";kind:"filled";onClicked:{tcpOffer.close();backend.useDraft(app.cfg.draft.slot,true)}}
+            }
+        }
+    }
     Component {
         id:warpPage
         ColumnLayout {
@@ -1127,6 +1142,8 @@ ApplicationWindow {
                 Note {text:"Каждому устройству нужен свой ключ. Перед сохранением Dare проверит HTTPS и UDP."}
                 Note {visible:!!app.cfg.profileMessage;text:app.cfg.profileMessage;color:app.primary}
                 Note {visible:app.warpWait>0;text:app.warpDelay}
+                ActionButton {id:warpDetails;property bool expanded:false;visible:!!app.cfg.warpReport;kind:"text";text:expanded?"Скрыть подробности":"Последняя проверка профиля";onClicked:expanded=!expanded}
+                Note {visible:warpDetails.expanded;text:app.cfg.warpReport}
                 Note {visible:app.cfg.candidate;text:app.cfg.activating?
                     "Cloudflare зарегистрировал устройство. Завершите активацию без нового ключа.":
                     "Есть непроверенный профиль. Выберите, куда сохранить его после успешной проверки."}
@@ -1153,15 +1170,19 @@ ApplicationWindow {
                             "Загрузите конфигурацию или зарегистрируйте устройство.":
                             "Dare перейдёт на этот профиль, если основной перестанет отвечать."
                     }
+                    Note {visible:app.cfg.profiles[index] && !!text;text:app.net.udpState[index]}
+                    Note {visible:app.cfg.draft.slot===index;text:app.cfg.draft.tcp?"В черновике подтверждён HTTPS. STUN не ответил.":"Черновик сохранён. Проверка HTTPS не прошла."}
                     Flow {
                         Layout.fillWidth:true;spacing:8
                         enabled:!app.cfg.profileBusy
+                        ActionButton {visible:app.cfg.draft.slot===index;text:"Проверить черновик";onClicked:backend.useDraft(index,false)}
+                        ActionButton {visible:app.cfg.draft.slot===index && app.cfg.draft.tcp;text:"Сохранить для TCP…";onClicked:present(tcpOffer)}
                         ActionButton {
                             objectName:"newWarp"+index;hint:modelData;enabled:!app.warpWait
                             text:"Создать новый профиль";kind:app.cfg.profiles[index]?"tonal":"filled"
                             onClicked:{registration.slot=index;registration.torRetry=false;present(registration)}
                         }
-                        ActionButton {hint:modelData;text:"Импортировать .conf";onClicked:{profileFile.slot=index;present(profileFile)}}
+                        ActionButton {hint:modelData;text:"Импорт .conf или JSON";onClicked:{profileFile.slot=index;present(profileFile)}}
                         ActionButton {
                             objectName:"retryWarp"+index;hint:modelData;visible:app.cfg.candidate
                             text:app.cfg.activating?"Завершить активацию":"Проверить полученный профиль"

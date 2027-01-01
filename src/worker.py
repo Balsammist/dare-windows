@@ -23,6 +23,7 @@ from probe import stun, telegram
 TRACE = 'https://www.cloudflare.com/cdn-cgi/trace'
 TOR_CHECK = 'https://check.torproject.org/api/ip'
 STUN = ('stun.l.google.com', 19302)
+SECOND_STUN = ('stun.cloudflare.com', 3478)
 INTERVAL = 30
 SERVICES = {
     'YouTube': ('https://www.youtube.com/generate_204', {'204'}),
@@ -40,12 +41,16 @@ network = threading.Event()
 stop, wake = threading.Event(), threading.Event()
 
 
-def tcp(port, kind):
+def tcp(port, kind, diagnostic=None):
     url = TOR_CHECK if kind == 'Tor' else TRACE
     started = time.monotonic()
     limit='15' if os.name=='nt' and kind=='Tor' else '8'
     out = curl(['curl','-q','-fs','--max-filesize','32768','--max-time',limit,
                   '--proxy',f'socks5h://127.0.0.1:{port}','--noproxy','',url],capture_output=True)
+    if diagnostic is not None:
+        diagnostic['https'] = 'curl '+str(out.returncode) if out.returncode else next(
+            (v.decode('ascii') for v in out.stdout.splitlines() if v in (b'warp=on',b'warp=plus',b'warp=off')),
+            'warp=?')
     if out.returncode:
         return None
     if kind == 'Tor':
@@ -56,10 +61,23 @@ def tcp(port, kind):
     return round(1000*(time.monotonic()-started))
 
 
+def check_udp(port):
+    reports = []
+    for host,remote in (STUN,SECOND_STUN):
+        try:
+            stats = stun(('127.0.0.1',port),host,remote,count=3,metrics=True,timeout=1.5)
+        except (OSError,EOFError,ValueError):
+            stats = dict(received=0,sent=0,median=None)
+        reports.append(dict(host=host,**stats))
+        if stats['received']:
+            break
+    return dict(ok=bool(stats['received']),**stats,servers=reports)
+
+
 def measure(port, kind, protocol):
     result = _measure(port, kind, protocol)
     result['at'] = int(time.time())
-    result['target'] = STUN[0] if protocol=='udp' else ('check.torproject.org' if kind=='Tor' else 'www.cloudflare.com')
+    result['target'] = result['servers'][-1]['host'] if protocol=='udp' and 'servers' in result else ('check.torproject.org' if kind=='Tor' else 'www.cloudflare.com')
     return result
 
 
@@ -69,8 +87,7 @@ def _measure(port, kind, protocol):
             ms = tcp(port, kind)
             return dict(ok=ms is not None, ms=ms)
         if protocol == 'udp':
-            stats = stun(('127.0.0.1',port), *STUN, count=3, metrics=True, timeout=1.5)
-            return dict(ok=stats['received'] > 0, **stats)
+            return check_udp(port)
         if protocol in SERVICES:
             url, codes = SERVICES[protocol]
             response = curl(['curl','-q','-s','--max-time','7','--proxy',
@@ -189,13 +206,13 @@ def _core(cfg, directory, *, retained=False):
     def control(path, value=None, stream=False):
         req = Request('http://'+data['external-controller']+path, headers=headers,
                       method='GET' if value is None else 'PUT',
-                      data=None if value is None else json.dumps({'name':value}).encode())
+                      data=None if value is None else json.dumps(value if isinstance(value,dict) else {'name':value}).encode())
         if stream:
             return client.open(req,timeout=3)
         # Loopback can reset the first idempotent request during Windows startup.
         for attempt in range(3):
             try:
-                with client.open(req, timeout=1) as response:
+                with client.open(req, timeout=8 if isinstance(value,dict) else 1) as response:
                     return response.read()
             except ConnectionResetError:
                 if os.name!='nt' or attempt==2 or stop.wait(.15*(attempt+1)):
@@ -232,8 +249,25 @@ def inspect_warp(raw):
             continue
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         with core(cfg, Path(tmp)), ThreadPoolExecutor(2) as pool:
-            jobs = [pool.submit(measure, cfg['port']+2, 'Primary', p) for p in ('tcp','udp')]
-            return {p:j.result() for p,j in zip(('tcp','udp'), jobs)}
+            port = cfg['port']+2
+            def https():
+                result = {}
+                try:
+                    ms = tcp(port,'Primary',result)
+                except (OSError,ValueError):
+                    ms = None
+                    result['https'] = 'transport'
+                return dict(result,ok=ms is not None,ms=ms)
+            first = pool.submit(https)
+            udp = check_udp(port)
+            tcp_result = first.result()
+            # Retry the failed protocol on this same peer after the first handshake.
+            if not tcp_result['ok']:
+                previous = tcp_result['https']
+                time.sleep(.35)
+                tcp_result = https()
+                tcp_result['first'] = previous
+            return dict(tcp=tcp_result,udp=udp)
 
 
 def candidate(raw):
@@ -511,10 +545,66 @@ def unchanged(cfg):
     return session_matches(cfg, load())
 
 
+ROUTE_FIELDS = ('rules','overrides','disabled_rules','imports','fallback','zones')
+
+
+def route_values(cfg):
+    return {key:cfg[key] for key in ROUTE_FIELDS}
+
+
+def reload_rules(cfg, data, control, selected):
+    """Reload the exact provider-based profile, keeping listeners and selections alive."""
+    if os.name != 'nt':
+        return False
+    current = load()
+    if not session_matches(cfg,current) or route_values(current)==route_values(cfg):
+        return False
+    # A config reload resets each selector to its first entry. Do not change
+    # data's ordering, which also defines priority for the health monitor.
+    groups = []
+    for group in data['proxy-groups']:
+        path = selected.get(group['name'])
+        choices = group.get('proxies',[])
+        if path in choices:
+            group = dict(group, proxies=[path]+[p for p in choices if p!=path])
+        groups.append(group)
+
+    def push(rules):
+        payload = dict(data, rules=rules)
+        payload['proxy-groups'] = groups
+        control('/configs?force=false', {'payload':json.dumps(payload)})
+
+    sent = False
+    try:
+        rules = profile(current,data['secret'])['rules']
+        sent = True
+        push(rules)
+    except Exception as error:
+        # The controller parses before applying. A lost reply may instead
+        # indicate a completed change, so restore the known-good payload.
+        restored = True
+        if sent:
+            try:
+                push(data['rules'])
+            except Exception:
+                restored = False
+        if restored:
+            with settings_lock():
+                latest = load()
+                if route_values(latest)==route_values(current):
+                    save(STATE/'settings.json',dict(latest,**route_values(cfg)))
+        save(STATE/'route-error.json',dict(restored=restored,
+             reason='timeout' if isinstance(error,TimeoutError) else 'controller' if sent else 'validation'))
+        return restored
+    cfg.update(route_values(current))
+    data['rules'] = rules
+    return True
+
+
 def session_matches(cfg, current):
     ignored = ('tray','close_action','login','login_hidden','login_connect')
     if os.name=='nt':
-        ignored += BRIDGE_FIELDS + ('tun',)
+        ignored += BRIDGE_FIELDS + ROUTE_FIELDS + ('tun',)
         if not cfg['profiles'] and not current['profiles']:
             ignored += ('warp',)
     return all(cfg.get(k)==current.get(k) for k in cfg.keys() | current.keys() if k not in ignored)
@@ -601,6 +691,7 @@ def session(cfg, lease=None):
         connected_before = False
         while not stop.is_set() and unchanged(cfg):
             wake.clear()
+            reload_rules(cfg,data,control,old)
             if process.poll() is not None:
                 raise RuntimeError('component')
             if cfg['tor']:
@@ -665,6 +756,8 @@ def session(cfg, lease=None):
             # the previous selection until this round finishes as usual.
             retry_tor = os.name=='nt' and tor and recovery.online and not slot
             while pending and not stop.is_set():
+                if wake.is_set() and reload_rules(cfg,data,control,old):
+                    wake.clear()
                 for key, job in list(pending.items()):
                     if job.done():
                         result = job.result()
@@ -759,8 +852,12 @@ def session(cfg, lease=None):
             if cfg['tor'] and not tests['Tor.tcp']['ok']:
                 deadline = min(deadline,time.monotonic()+3)
             while time.monotonic() < deadline and not stop.is_set() and unchanged(cfg):
-                if wake.wait(.4) or process.poll() is not None or (tor and tor.poll() is not None):
+                if process.poll() is not None or (tor and tor.poll() is not None):
                     break
+                if wake.wait(.4):
+                    wake.clear()
+                    if not reload_rules(cfg,data,control,old):
+                        break
 
         if tor and lease is not None and not stop.is_set() and tor.poll() is None:
             lease.settings = cfg

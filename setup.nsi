@@ -18,7 +18,7 @@ InstallDir "$PROGRAMFILES64\Dare"
 !insertmacro MUI_PAGE_WELCOME
 Page custom FolderPage CheckFolder
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Откройте Dare из меню «Пуск». Настройки и обновления хранятся отдельно для каждого пользователя."
+!define MUI_FINISHPAGE_TEXT "Откройте Dare (Windows x64) из меню «Пуск». Настройки и обновления хранятся отдельно для каждого пользователя."
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Создать ярлык на рабочем столе"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
@@ -248,9 +248,9 @@ Section
   FileClose $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare Modular.lnk"
-  !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare.lnk"
-  IfFileExists "$SMPROGRAMS\Dare.lnk" +2 0
-  CreateShortcut "$SMPROGRAMS\Dare.lnk" "$INSTDIR\Dare.exe"
+  !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare (Windows x64).lnk"
+  IfFileExists "$SMPROGRAMS\Dare (Windows x64).lnk" +2 0
+  CreateShortcut "$SMPROGRAMS\Dare (Windows x64).lnk" "$INSTDIR\Dare.exe"
   WriteRegStr HKLM "${KEY}" "DisplayName" "Dare"
   WriteRegStr HKLM "${KEY}" "DisplayVersion" "0.7.0-beta.6"
   WriteRegStr HKLM "${KEY}" "DisplayIcon" "$INSTDIR\Dare.exe"
@@ -266,7 +266,7 @@ Section "Uninstall"
   ReadRegStr $9 HKLM "${KEY}" "InstallLocation"
   StrCmp $9 "$INSTDIR" 0 filesOnly
   !insertmacro RemoveOwnedLink "$DESKTOP\Dare.lnk"
-  !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare.lnk"
+  !insertmacro RemoveOwnedLink "$SMPROGRAMS\Dare (Windows x64).lnk"
   DeleteRegKey HKLM "${KEY}"
   filesOnly:
   Delete "$INSTDIR\machine.flag"

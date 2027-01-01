@@ -148,11 +148,18 @@ def stun(proxy, host='stun.l.google.com', port=19302, count=8, *, metrics=False,
             udp.connect((relay_host, relay_port))
             timings = []
             missing = []
+            sent = 0
             for index in range(1, count + 1):
                 txid = os.urandom(12)
                 request = struct.pack('!HHI12s', 1, 0, 0x2112a442, txid)
                 start = time.monotonic()
-                udp.send(header + request)
+                try:
+                    udp.send(header + request)
+                    sent += 1
+                except OSError:
+                    if not metrics:
+                        raise
+                    break
                 deadline = start + timeout
                 received = False
                 while (remaining := deadline - time.monotonic()) > 0:
@@ -160,6 +167,10 @@ def stun(proxy, host='stun.l.google.com', port=19302, count=8, *, metrics=False,
                     try:
                         reply = udp.recv(4096)
                     except TimeoutError:
+                        break
+                    except OSError:
+                        if not metrics:
+                            raise
                         break
                     if len(reply) < 20:
                         continue
@@ -177,7 +188,7 @@ def stun(proxy, host='stun.l.google.com', port=19302, count=8, *, metrics=False,
                     missing.append(index)
                 time.sleep(.10)
             if metrics:
-                return {'received':len(timings), 'sent':count,
+                return {'received':len(timings), 'sent':sent,
                         'median':round(statistics.median(timings)) if timings else None}
             if not timings:
                 raise TimeoutError('no STUN responses')

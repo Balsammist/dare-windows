@@ -349,6 +349,7 @@ class Backend(QObject):
                 ),
             )
 
+        self.pendingUdp = c.get("udp_unconfirmed",[])
         self.visible = {
             k: c[k]
             for k in ("tor", "warp", "port", "history", "probes", "background", "zones", "strict_nodes")
@@ -379,6 +380,8 @@ class Backend(QObject):
             profileBusy=self.profileBusy,
             profileMessage=self.profileMessage,
             candidate=self.pendingProfile(),
+            draft=actions.draft_info(),
+            warpReport=actions.warp_report(),
             registrationAfter=actions.registration_after(),
             registrationIssue=worker.snapshot("warp-registration.json").get("reason",""),
             activating=bool(actions.pending_activation()),
@@ -1305,6 +1308,10 @@ class Backend(QObject):
 
         self.profileJob(i, retry)
 
+    @Slot(int, bool)
+    def useDraft(self, i, tcpOnly):
+        self.profileJob(i, lambda: actions.retry_draft(SLOTS[i], tcpOnly))
+
     @Slot(int, QUrl)
     def exportProfile(self, i, url):
         try:
@@ -1337,7 +1344,8 @@ class Backend(QObject):
     def removeProfile(self, i):
         c = load()["profiles"]
         c.pop(SLOTS[i], None)
-        self.update(profiles=c, warp=bool(c))
+        pending = [s for s in load().get('udp_unconfirmed',[]) if s in c]
+        self.update(profiles=c, warp=bool(c),udp_unconfirmed=pending)
 
     @Slot(str,bool)
     def probeDomain(self, domain, reset):
@@ -1608,6 +1616,14 @@ class Backend(QObject):
                     worker.network.set()
                     worker.wake.set()
                 self.lastAddresses, self.previousTick = addresses, tick
+        failed = STATE/"route-error.json"
+        if failed.exists():
+            issue = worker.snapshot("route-error.json")
+            failed.unlink(missing_ok=True)
+            self.refresh(from_poll=True)
+            self.before = None
+            self.notice.emit("Mihomo не принял правила. Восстановлены предыдущие." if issue.get("restored")
+                             else "Не удалось подтвердить правила Mihomo. Проверьте подключение.")
         if self.bridge_stamp != self.bridgeStamp():
             self.refresh(from_poll=True)
         source = worker.snapshot("source.json")
@@ -1743,7 +1759,10 @@ class Backend(QObject):
         totals = traffic.get("totals") or [None,None]
         counters = [str(traffic.get("active","—")) if traffic.get("active") is not None else "—",
                     *[f"{v/1048576:.1f} МиБ" if v is not None else "—" for v in totals], metric("Proxy") or "—"]
-        port = s.get("port") if phase == "online" and s.get("port") == self.visible["port"] else None
+        # A failed internet probe does not imply loss of the local router.
+        # The native guard still checks its original PID, port and GUI lease.
+        retain = phase == "recovering" and self.tunnel and self.tunnel.busy
+        port = s.get("port") if (phase == "online" or retain) and s.get("port") == self.visible["port"] else None
         n = dict(
             tunnel=self.tunnel.tick(port) if self.tunnel else {},
             events=self.events, checking=self.checkRequest is not None,
@@ -1763,6 +1782,9 @@ class Backend(QObject):
             tor=tor if self.visible["tor"] else "Выключен",
             torMs=metric("Tor.tcp"),
             warpMs=metric("Primary.tcp"),
+            udpState=[("UDP подтверждён" if t.get(k+".udp",{}).get("ok") else
+                       "UDP не подтверждён" if k+".udp" in t or k in self.pendingUdp else "")
+                      for k in SLOTS],
             warp=(
                 "Профиль не добавлен"
                 if not profiles

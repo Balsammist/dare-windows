@@ -213,7 +213,7 @@ def import_preview(path):
     return check_bridges(text), None
 
 
-def alternatives(node):
+def alternatives(node, audit=None):
     host = node['server']
     addr = f'[{host}]' if ':' in host else host
     for port in (1701, 942, 2408):
@@ -224,49 +224,125 @@ def alternatives(node):
         yield default['address'], default['port']
     try:
         endpoints = warp_endpoints()
+        if audit is not None:
+            audit['dns'] = str(len({ip for ip,_ in endpoints}))
     except OSError:
+        if audit is not None:
+            audit['dns'] = 'ошибка'
         return
     for ip, port in endpoints[:3]:
         if ip != host:
             yield ip, port
 
 
-def accept(slot, raw, *, retry_ports=False, expected=None):
+def warp_report():
+    try:
+        audit=load('warp-check.json',{})
+        if not audit:
+            return ''
+        label='Основной' if audit['slot']=='Primary' else 'Запасной'
+        rows=[label+' · '+audit['source']+' · временный Mihomo без TUN']
+        if audit['source'].startswith('регистрация'):
+            rows.append('POST · устройство получено. PATCH · WARP активирован.')
+        rows.append('Адресов по DNS · '+audit['dns'])
+        for i,row in enumerate(audit['attempts'],1):
+            status=row.get('https','ошибка ядра')
+            if row.get('first'):
+                status=row['first']+' → '+status
+            rows.append(f"{i}. Порт {row['port']} · HTTPS · {status}")
+            for probe in row.get('stun',[]):
+                rows.append(f"{probe['host']} · STUN {probe['received']}/{probe['sent']}")
+        return '\n'.join(rows)
+    except (OSError,TypeError,ValueError,KeyError,AttributeError):
+        return ''
+
+
+def draft_info():
+    try:
+        draft = load('warp-draft.json',{})
+        return dict(slot=SLOTS.index(draft['slot']),tcp=draft['tcp'] is True)
+    except (ValueError,KeyError,TypeError,OSError):
+        return dict(slot=-1,tcp=False)
+
+
+def retry_draft(slot, allow_tcp=False):
+    draft = load('warp-draft.json',{})
+    if (draft.get('slot')!=slot or not draft.get('raw') or
+            load()['profiles'].get(slot)!=draft.get('previous') or
+            (allow_tcp and not draft.get('tcp'))):
+        raise Problem('Профиль изменился. Проверьте новый профиль перед сохранением.')
+    return accept(slot,draft['raw'],expected=draft['previous'],retry_ports=not allow_tcp,allow_tcp=allow_tcp,source='черновик')
+
+
+def accept(slot, raw, *, retry_ports=False, expected=..., allow_tcp=False, source='импорт'):
     original = load()
-    if expected is not None and original['profiles'].get(slot) != expected:
+    if expected is not ... and original['profiles'].get(slot) != expected:
         raise Problem('Профиль изменился. Откройте параметры заново.')
     cfg = dict(original,profiles=dict(original['profiles']))
     cfg['profiles'][slot] = raw
     validate(cfg)
+    audit = dict(slot=slot,source=source,dns='не запрашивался',attempts=[])
+    def inspect(text):
+        node = wg(text,slot)
+        row = dict(port=node['port'],mtu=node.get('mtu'),reserved=bool(node.get('reserved')),
+                   amnezia=bool(node.get('amnezia-wg-option')))
+        audit['attempts'].append(row)
+        try:
+            result = inspect_warp(text)
+        except (OSError,RuntimeError) as exc:
+            row['error']='busy' if isinstance(exc, BlockingIOError) else 'core'
+            save(STATE/'warp-check.json',audit)
+            raise
+        tcp,udp=result['tcp'],result['udp']
+        row.update(https=tcp.get('https','ok' if tcp['ok'] else 'нет ответа'),
+                   first=tcp.get('first'),stun=udp.get('servers',[]))
+        save(STATE/'warp-check.json',audit)
+        return result
     attempts = 1
-    results = inspect_warp(raw)
+    best = raw
+    results = inspect(raw)
     def passed(data):
-        return data['tcp']['ok'] and data['udp']['ok']
+        return data['tcp']['ok'] and (data['udp']['ok'] or allow_tcp)
     if retry_ports and not passed(results):
-        for host, port in alternatives(wg(raw, slot)):
+        for host, port in alternatives(wg(raw, slot),audit):
             candidate = re.sub(r'(?im)^([ \t]*endpoint[ \t]*=[ \t]*)\S+',
                                lambda m: m[1]+f'{host}:{port}', raw)
             attempts += 1
-            check = inspect_warp(candidate)
+            check = inspect(candidate)
             if passed(check):
                 cfg['profiles'][slot] = candidate
                 validate(cfg)
                 results = check
                 break
-            if sum(v['ok'] for v in check.values()) > sum(v['ok'] for v in results.values()):
-                results = check
+            if (check['tcp']['ok'],check['udp']['ok']) > (results['tcp']['ok'],results['udp']['ok']):
+                results,best = check,candidate
+    save(STATE/'warp-check.json',audit)
     if not passed(results):
+        save(STATE/'warp-draft.json',dict(slot=slot,raw=best,tcp=results['tcp']['ok'],
+                                           previous=original['profiles'].get(slot)))
         tcp = 'подтверждён' if results['tcp']['ok'] else 'нет подтверждения Cloudflare'
         udp = results['udp']
         stats = (f"{udp['received']}/{udp['sent']} ответов STUN" if 'sent' in udp
                  else 'проверка не завершена')
-        hint = ("Если используете zapret, проверьте, мешает ли он работе WARP."
-                if not results['tcp']['ok'] and not udp['ok'] else "Повторите проверку в другой сети.")
-        raise Problem(f"Профиль не заменён. Попыток · {attempts}. Лучший результат HTTPS · {tcp}. UDP · {stats}. {hint}")
+        hint = "Черновик сохранён. Рабочий профиль не заменён."
+        if audit['dns']=='ошибка':
+            hint += " Не удалось получить дополнительные адреса WARP по DNS."
+        label = 'Основной' if slot=='Primary' else 'Запасной'
+        raise Problem(f"{label} · {source}. Попыток · {attempts}. HTTPS · {tcp}. UDP · {stats}. {hint}")
     with settings_lock():
         if load() != original:
             raise Problem('Настройки изменились во время проверки. Повторите сохранение.')
+        unconfirmed=set(cfg.get('udp_unconfirmed',[]))
+        if results['udp']['ok']:
+            unconfirmed.discard(slot)
+        else:
+            unconfirmed.add(slot)
+        cfg['udp_unconfirmed']=sorted(unconfirmed)
         save(STATE/'settings.json',cfg)
+    if draft_info()['slot']==SLOTS.index(slot):
+        (STATE/'warp-draft.json').unlink(missing_ok=True)
+    if not results['udp']['ok']:
+        return 'Профиль сохранён для TCP. UDP пока не подтверждён.'
     if attempts > 1:
         node = wg(cfg['profiles'][slot],slot)
         return f"HTTPS и UDP подтверждены. Сохранён адрес {node['server']}, порт {node['port']}."
@@ -583,4 +659,4 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False,
         wg(raw,slot)
         save(path/'candidate.conf',raw)
         issue.unlink(missing_ok=True)
-        return accept(slot,raw,retry_ports=True)
+        return accept(slot,raw,retry_ports=True,source='регистрация '+via)

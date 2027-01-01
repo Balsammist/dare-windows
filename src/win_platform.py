@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 STATE = Path(os.environ['LOCALAPPDATA'])/'Dare'
-PROTECTED = {'settings.json','working.json','previous.json','before-recovery.json','discord-binding.json',
+PROTECTED = {'warp-draft.json','settings.json','working.json','previous.json','before-recovery.json','discord-binding.json',
              'settings.pre-050.json','candidate.json','verified-bridges.json','key','registration.json'}
 PREFIX = b'Dare-DPAPI-1\0'
 crypt = ct.WinDLL('crypt32', use_last_error=True)

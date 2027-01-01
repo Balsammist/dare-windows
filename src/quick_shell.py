@@ -84,7 +84,8 @@ def fast_login(enable):
 
 def migrate_login():
     # Only transfer a previously enabled installed Dare, never a portable copy.
-    if not (ROOT.parent/'machine.flag').is_file() or login_state()!='other':
+    from win_install import launcher
+    if not (launcher(ROOT).parent/'machine.flag').is_file() or login_state()!='other':
         return
     try:
         previous = read_login_value(RUN_KEY)

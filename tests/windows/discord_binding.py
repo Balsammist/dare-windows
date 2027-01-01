@@ -166,6 +166,9 @@ client.root.rename(moved)
 subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script], check=True,
                env=dict(os.environ, LINK=str(links["start"]), EXE=str(moved/"Discord.exe")))
 links["pinned"].unlink()
+subprocess.run([shell,"-NoProfile","-NonInteractive","-Command",
+    "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); [Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Output ($l.TargetPath+' / '+$l.Arguments+' / '+$env:EXE)"],
+    env=dict(os.environ, LINK=str(links["start"]), EXE=str(moved/"Discord.exe")))
 stock = links["start"].read_bytes()
 client.select(moved / "app-1.0.11")
 client.apply(old)

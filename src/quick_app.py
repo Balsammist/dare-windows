@@ -364,6 +364,7 @@ class Backend(QObject):
             profileBusy=self.profileBusy,
             profileMessage=self.profileMessage,
             candidate=self.pendingProfile(),
+            registrationAfter=actions.registration_after(),
             registrationIssue=worker.snapshot("warp-registration.json").get("reason",""),
             activating=bool(actions.pending_activation()),
             transports=TRANSPORTS,
@@ -1215,7 +1216,7 @@ class Backend(QObject):
         except (OSError, ValueError, KeyError):
             return False
 
-    def profileJob(self, i, operation, store=True, editing=False):
+    def profileJob(self, i, operation, store=True, editing=False, progress="Проверяем HTTPS и STUN…"):
         from win_modules import present
         if not present("mihomo"):
             self.modules.required.emit()
@@ -1224,7 +1225,7 @@ class Backend(QObject):
         if self.profileBusy or i not in range(len(SLOTS)):
             return
         self.profileBusy = True
-        self.profileMessage = "Проверяем HTTPS и STUN…"
+        self.profileMessage = progress
         self.refresh()
 
         def finish(message, success):
@@ -1260,9 +1261,10 @@ class Backend(QObject):
     @Slot(int, bool)
     @Slot(int, bool, bool)
     def registerProfile(self, i, consent, viaTor=False):
-        if not consent or os.name != "nt" or self.pendingProfile():
+        if not consent or os.name != "nt":
             return
-        self.profileJob(i, lambda: actions.create_device(SLOTS[i], consent=True, via_tor=viaTor))
+        self.profileJob(i, lambda: actions.create_device(SLOTS[i], consent=True, via_tor=viaTor, fresh=True),
+                        progress="Регистрация в Cloudflare через Tor…" if viaTor else "Регистрация в Cloudflare напрямую…")
 
     @Slot(int)
     @Slot(int, bool)

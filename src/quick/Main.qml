@@ -19,6 +19,15 @@ ApplicationWindow {
     font.family: "Roboto"
     property Item inlineControl:null
     property bool welcoming:firstRun
+    property double warpClock:Date.now()
+    readonly property int warpWait:Math.max(0,Math.ceil((cfg.registrationAfter*1000-warpClock)/60000))
+    readonly property string warpDelay:"Новый профиль можно создать через "+warpWait+" мин. Импорт и проверка доступны сейчас."
+    Timer {
+        running:app.warpWait>0
+        interval:1000;repeat:true
+        onTriggered:app.warpClock=Date.now()
+    }
+    onCfgChanged:warpClock=Date.now()
     readonly property bool hasTor:modules.rows.some(r=>r.key==="tor" && r.ready)
     readonly property bool hasPlayer:modules.rows.some(r=>r.key==="player" && r.ready)
     Component {
@@ -143,19 +152,25 @@ ApplicationWindow {
                                 Note {visible:!tour.profileReady;text:"При создании Dare зарегистрирует устройство в Cloudflare и проверит соединение. Закрытый ключ останется на компьютере."}
                                 Note {visible:!!text;text:app.cfg.profileMessage || app.cfg.registrationIssue;color:app.primary}
                                 Note {
-                                    visible:!tour.profileReady && !app.cfg.profileBusy && (!app.cfg.candidate || app.cfg.activating)
+                                    visible:!tour.profileReady && !app.cfg.profileBusy && !app.warpWait
                                     text:tour.viaTor?(tour.torReady?"Запрос пойдёт через Tor. Если связь прервётся, Dare не перейдёт на прямое подключение.":"Ждём подключения Tor. "+app.net.tor+" Чтобы изменить параметры, нажмите «Назад»."):app.cfg.registrationIssue?"Если Cloudflare недоступен напрямую, вернитесь на предыдущий шаг и подключитесь к Tor.":"Dare обратится к Cloudflare напрямую."
                                 }
+                                Note {visible:!tour.profileReady && app.warpWait>0;text:app.warpDelay}
                                 ActionButton {visible:tour.viaTor && !app.net.running && !tour.profileReady;text:"Подключить Tor";onClicked:backend.connectSetup()}
                                 Flow {
                                     visible:!tour.profileReady;enabled:!app.cfg.profileBusy;Layout.fillWidth:true;spacing:8
                                     ActionButton {
                                         objectName:"createFirst";kind:"filled"
-                                        enabled:!tour.viaTor || tour.torReady || (app.cfg.candidate && !app.cfg.activating)
-                                        text:app.cfg.activating?"Повторить активацию":app.cfg.candidate?"Повторить проверку":tour.viaTor?"Создать через Tor":"Создать профиль"
-                                        onClicked:if(app.cfg.candidate)backend.retryProfile(0,tour.viaTor);else{registration.torRetry=tour.viaTor;registration.slot=0;present(registration)}
+                                        enabled:!app.warpWait && (!tour.viaTor || tour.torReady)
+                                        text:tour.viaTor?"Создать новый через Tor":"Создать новый профиль"
+                                        onClicked:{registration.torRetry=tour.viaTor;registration.slot=0;present(registration)}
                                     }
-                                    ActionButton {objectName:"importFirst";text:"Открыть .conf";onClicked:{profileFile.slot=0;present(profileFile)}}
+                                    ActionButton {objectName:"importFirst";text:"Импортировать .conf";onClicked:{profileFile.slot=0;present(profileFile)}}
+                                    ActionButton {
+                                        visible:app.cfg.candidate
+                                        text:app.cfg.activating?"Завершить активацию":"Проверить полученный профиль"
+                                        onClicked:backend.retryProfile(0,tour.viaTor)
+                                    }
                                 }
                                 Note {visible:tour.profileReady && app.cfg.warp;text:app.net.warpMs?"WARP подключён · "+app.net.warpMs:app.net.warp;color:app.net.warpMs?app.mint:app.primary}
                                 ActionButton {
@@ -256,7 +271,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.6.2"
+    readonly property string versionLabel:"0.6.3"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -1088,7 +1103,10 @@ ApplicationWindow {
                 Toggle {text:"Использовать WARP";hint:app.net.warp;checked:app.cfg.warp;onClicked:backend.option("warp",checked)}
                 Note {text:"Каждому устройству нужен свой ключ. Перед сохранением Dare проверит HTTPS и UDP."}
                 Note {visible:!!app.cfg.profileMessage;text:app.cfg.profileMessage;color:app.primary}
-                Note {visible:app.cfg.candidate;text:"Есть профиль, который не прошёл проверку. Его можно проверить ещё раз без регистрации."}
+                Note {visible:app.warpWait>0;text:app.warpDelay}
+                Note {visible:app.cfg.candidate;text:app.cfg.activating?
+                    "Cloudflare зарегистрировал устройство. Завершите активацию без нового ключа.":
+                    "Есть непроверенный профиль. Выберите, куда сохранить его после успешной проверки."}
             }
             Repeater {
                 model:["Основной профиль","Запасной профиль"]
@@ -1115,10 +1133,18 @@ ApplicationWindow {
                     Flow {
                         Layout.fillWidth:true;spacing:8
                         enabled:!app.cfg.profileBusy
-                        ActionButton {hint:modelData;symbol:"\ue2c7";text:"Импорт .conf";kind:!app.cfg.profiles[index] && index===0?"filled":"tonal";onClicked:{profileFile.slot=index;present(profileFile)}}
-                        ActionButton {hint:modelData;visible:!app.cfg.candidate;text:"Создать профиль";onClicked:{registration.slot=index;present(registration)}}
-                        ActionButton {hint:modelData;visible:app.cfg.candidate;text:"Повторить проверку";onClicked:backend.retryProfile(index)}
-                        ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Проверить";kind:"filled";onClicked:backend.probe(index)}
+                        ActionButton {
+                            objectName:"newWarp"+index;hint:modelData;enabled:!app.warpWait
+                            text:"Создать новый профиль";kind:app.cfg.profiles[index]?"tonal":"filled"
+                            onClicked:{registration.slot=index;registration.torRetry=false;present(registration)}
+                        }
+                        ActionButton {hint:modelData;text:"Импортировать .conf";onClicked:{profileFile.slot=index;present(profileFile)}}
+                        ActionButton {
+                            objectName:"retryWarp"+index;hint:modelData;visible:app.cfg.candidate
+                            text:app.cfg.activating?"Завершить активацию":"Проверить полученный профиль"
+                            onClicked:backend.retryProfile(index,app.cfg.tor && !!app.net.torMs)
+                        }
+                        ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Проверить текущий";kind:"filled";onClicked:backend.probe(index)}
                         ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Экспорт";onClicked:{exportPrompt.slot=index;present(exportPrompt)}}
                         ActionButton {hint:modelData;visible:app.cfg.profiles[index];text:"Удалить";kind:"text";onClicked:{removeProfile.slot=index;present(removeProfile)}}
                     }
@@ -1255,20 +1281,22 @@ ApplicationWindow {
     Sheet {
         id:registration
         property bool torRetry:false
-        onOpened: viaTor.checked=torRetry
+        onAboutToShow:viaTor.checked=torRetry || (!app.welcoming && app.cfg.tor && app.hasTor && !!app.net.torMs)
         onClosed: torRetry=false
         property int slot:0
         ColumnLayout {
             anchors.fill:parent;spacing:16
-            Heading {text:"Создать профиль WARP?";font.pixelSize:22}
-            Note {text:"Dare зарегистрирует одно устройство в Cloudflare. Закрытый ключ останется на компьютере."}
-            Toggle {id:viaTor;visible:app.hasTor && app.cfg.tor;enabled:!registration.torRetry;text:"Через подключённый Tor";hint:checked?"Без перехода на прямой доступ":"Регистрация напрямую"}
-            Note {text:"После получения профиля следующий можно создать через час. Если связь прервётся, повторите попытку. Уже полученный профиль можно проверить сразу."}
+            Heading {text:registration.slot===0?"Новый основной профиль":"Новый запасной профиль";font.pixelSize:22}
+            Note {text:"Dare создаст новый ключ и зарегистрирует устройство в Cloudflare. Закрытый ключ останется на компьютере."}
+            Note {visible:app.cfg.profiles[registration.slot];text:"Текущий профиль заменится только после успешной проверки HTTPS и UDP."}
+            Toggle {id:viaTor;objectName:"warpViaTor";visible:app.hasTor && app.cfg.tor;enabled:!registration.torRetry
+                text:"Регистрация через Tor";hint:checked?"Без перехода на прямое подключение":"Прямой запрос в Cloudflare"}
+            Note {text:viaTor.checked && !app.net.torMs?"Дождитесь подключения Tor.":"Tor используется только для регистрации. Dare проверит WARP отдельно. Следующая регистрация доступна через час."}
             RowLayout {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:registration.close()}
-                ActionButton {objectName:"confirmWarp";text:"Зарегистрировать";kind:"filled";enabled:!registration.torRetry || !!app.net.torMs
-                    onClicked:{const tor=registration.torRetry || (viaTor.visible && viaTor.checked);registration.close();backend.registerProfile(registration.slot,true,tor)}}
+                ActionButton {objectName:"confirmWarp";text:viaTor.checked?"Создать через Tor":"Создать напрямую";kind:"filled";enabled:!app.warpWait && (!viaTor.checked || !!app.net.torMs)
+                    onClicked:{const tor=registration.torRetry || viaTor.checked;registration.close();backend.registerProfile(registration.slot,true,tor)}}
             }
         }
     }

@@ -1,8 +1,8 @@
-name: Dare 0.6.2
+name: Dare 0.6.3
 on:
   push:
-    branches: [hotfix/0.6.2]
-    tags: [v0.6.2]
+    branches: [hotfix/0.6.3]
+    tags: [v0.6.3]
 permissions:
   contents: read
 jobs:
@@ -28,13 +28,17 @@ jobs:
           & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/discord_binding.py 2>&1 | Tee-Object -Variable report
           if ($LASTEXITCODE) { Write-Output "::error::discord_binding $($report | Select-Object -Last 20 | Join-String -Separator ' | ')" }
           if ($LASTEXITCODE) {throw 'Discord test'}
+          $env:LOCALAPPDATA = "$dir\WarpTest"
           Remove-Item "$dir\Dare\portable.flag"
+          & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/check_warp.py
+          if ($LASTEXITCODE) {throw 'WARP test'}
+          $env:LOCALAPPDATA = "$dir\User"
           & "$runtime\bin\python.exe" -I -B -X utf8 tests/windows/check_cycle.py 2>&1 | Tee-Object -Variable report
           if ($LASTEXITCODE) { Write-Output "::error::check_cycle $($report | Select-Object -Last 20 | Join-String -Separator ' | ')" }
           if ($LASTEXITCODE) {throw "Onboarding test"}
   release:
     needs: windows
-    if: github.ref == 'refs/tags/v0.6.2'
+    if: github.ref == 'refs/tags/v0.6.3'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -53,6 +57,6 @@ jobs:
           python -B build.py base/Dare out --nsis /usr
           cd out/Release
           sha256sum -c SHA256SUMS.txt
-          gh release create v0.6.2 --verify-tag --title 'Dare 0.6.2 для Windows x64' --notes 'Исправлена привязка прямых ярлыков Discord.exe, включая папки app-*. Устаревшие ярлыки другой установки пропускаются с предупреждением. Установщик без подписи Authenticode.' Dare-Portable-x64.zip Dare-Setup-x64.exe SHA256SUMS.txt
+          gh release create v0.6.3 --verify-tag --title 'Dare 0.6.3 для Windows x64' --notes 'Создание нового профиля WARP, импорт и повторная проверка доступны отдельно. При подключённом Tor окно регистрации предлагает создать профиль через Tor. Dare показывает оставшееся время до новой регистрации. Установщик без подписи Authenticode.' Dare-Portable-x64.zip Dare-Setup-x64.exe SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}

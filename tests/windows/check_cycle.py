@@ -108,6 +108,34 @@ def exercise(shell):
     assert sheet.property('visible')
     sheet.setProperty('visible',False)
     yield
+    # Reproduce an installed primary with a rejected candidate in the queue.
+    w.setProperty('page',2)
+    yield
+    primary = q.load()['profiles']['Primary']
+    pending = q.STATE/'devices'/'rejected'
+    pending.mkdir()
+    q.save(pending/'registration.json',dict(id='unused',token='fake'))
+    q.save(pending/'candidate.conf',primary.replace(q.wg(primary,'Primary')['private-key'], key))
+    backend.refresh()
+    yield
+    assert not find('newWarp1').isEnabled() and find('retryWarp1').isEnabled()
+    for candidate in (q.STATE/'devices').glob('*/candidate.conf'):
+        os.utime(candidate,(time.time()-3650,)*2)
+    backend.refresh()
+    backend.poll()
+    yield
+    assert find('newWarp0').isEnabled() and find('retryWarp0').isVisible()
+    with patch('worker.tcp',return_value=True),patch('register_warp.request',side_effect=[dict(id='second',token='test',config=data['config']),data]) as post,patch('actions.inspect_warp',return_value={'tcp':{'ok':True},'udp':{'ok':True}}):
+        click('newWarp1')
+        yield
+        assert find('warpViaTor').property('checked')
+        click('confirmWarp')
+        yield
+        while backend.profileBusy:yield
+        assert [c.args[0] for c in post.call_args_list]==['POST','PATCH'],backend.profileMessage
+        assert all(not c.kwargs['direct'] and c.kwargs['proxy']==f'socks5h://127.0.0.1:{port}' for c in post.call_args_list)
+        assert q.load()['profiles']['Primary']==primary and 'Backup' in q.load()['profiles']
+        assert not backend.visible['candidate']
     w.setProperty('page',5)
     yield
     find('connectOnOpen').click()

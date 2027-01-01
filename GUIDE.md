@@ -1,4 +1,4 @@
-# Dare 0.6.2 · Windows x64 · Qt Quick
+# Dare 0.6.3 · Windows x64 · Qt Quick
 
 ### Пробный системный TUN
 

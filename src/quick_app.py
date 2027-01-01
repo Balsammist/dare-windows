@@ -195,6 +195,16 @@ class Backend(QObject):
     networkChanged = Signal()
     notice = Signal(str)
     scanned = Signal(str)
+    previewChanged = Signal()
+
+    @Property(str,notify=previewChanged)
+    def cameraPreview(self):
+        return self.frame
+
+    @Property("QVariantList",notify=previewChanged)
+    def cameraBox(self):
+        return self.camera_box
+
     windowAction = Signal(str)
     completed = Signal(object)
     geoReady = Signal(str)
@@ -215,6 +225,7 @@ class Backend(QObject):
                                 outcomes=[], summary="", path=0, service="Все")
         self.checkRequest = None
         self.frame = ""
+        self.camera_box = [0]*5
         self.timeline = []
         self.timelineTime = 0
         self.events = []
@@ -1313,6 +1324,8 @@ class Backend(QObject):
 
     @Slot()
     def cancelTask(self):
+        if not self.task:
+            return
         self.taskCancel.set()
         if self.task == "diagnostics":
             self.poll()
@@ -1392,38 +1405,66 @@ class Backend(QObject):
             result = None
             ok = False
             done = 0
+            frames=None
+            camera=kind=="qr" and not args[1]
             try:
+                if camera:
+                    import mmap,uuid
+                    channel="Dare-"+uuid.uuid4().hex
+                    from win_task import HEADER,FRAME_BYTES
+                    frames=mmap.mmap(-1,FRAME_BYTES,tagname=channel)
+                    sequence=0
+                    args.append(channel)
                 with task_directory() as folder:
                     command = [ROOT/"bin/python.exe","-B","-I",ROOT/"win_task.py",folder,*args]
                     deadline = time.monotonic() + (40 if kind=="qr" else 100)
                     with worker.child(command) as process:
-                        while not self.taskCancel.wait(.25):
+                        while not self.taskCancel.wait(.016 if camera else .2):
                             finished = process.poll() is not None
-                            snap = worker.snapshot(folder/"result.json")
+                            snap = worker.snapshot(folder/"result.json") if kind=="diagnostics" else None
                             if kind == "diagnostics" and snap:
                                 partial = probe_result(snap)
                                 if partial["done"] > done:
                                     done = partial["done"]
                                     self.completed.emit(lambda data=partial: publish(data))
-                            frame = load(folder/"frame.json", {}).get("jpeg") if kind=="qr" else ""
-                            if frame:
-                                self.frame = "data:image/jpeg;base64,"+base64.b64encode(bytes.fromhex(frame)).decode()
+                            if frames:
+                                stamp=int.from_bytes(frames[:4],'little')
+                                if stamp!=sequence and not stamp%2:
+                                    _,length,*box=HEADER.unpack_from(frames)
+                                    jpeg=frames[HEADER.size:HEADER.size+length]
+                                    if stamp==int.from_bytes(frames[:4],'little'):
+                                        # Only stop a stalled camera, never a live search.
+                                        deadline=time.monotonic()+40
+                                        sequence=stamp
+                                        self.camera_box=box
+                                        self.frame="data:image/jpeg;base64,"+base64.b64encode(jpeg).decode()
+                                        self.previewChanged.emit()
                             if finished or time.monotonic() >= deadline:
                                 ok = finished and process.returncode == 0
                                 if kind == "diagnostics":
                                     ok = ok and bool(snap) and done == snap["total"]
                                 if ok and kind == "qr":
-                                    result = "\n".join(load(folder/"candidate.json",[]))
+                                    # The isolated scanner uses DPAPI even for password profiles.
+                                    import json
+                                    from win_platform import PREFIX,transform
+                                    data=(folder/"candidate.json").read_bytes()
+                                    if not data.startswith(PREFIX):
+                                        raise ValueError("candidate")
+                                    result="\n".join(json.loads(transform(data[len(PREFIX):],False)))
                                 break
             except (OSError, ValueError, RuntimeError):
                 ok = False
             finally:
+                if frames:
+                    frames.close()
                 def finish():
                     if kind == "diagnostics":
                         state = "cancelled" if self.taskCancel.is_set() else "finished" if ok else "failed"
                         self.probeStatus = dict(self.probeStatus, state=state)
                     self.task = ""
                     self.frame = ""
+                    self.camera_box=[0]*5
+                    self.previewChanged.emit()
                     if self.taskCancel.is_set():
                         if kind == "diagnostics":
                             self.taskReport += "\nПроверка отменена"
@@ -1433,7 +1474,7 @@ class Backend(QObject):
                         if kind == "diagnostics":
                             self.taskReport += "\nПроверка не завершена"
                         else:
-                            self.notice.emit("Нет QR с мостами или камера недоступна")
+                            self.notice.emit("Нет изображения с камеры. Проверьте разрешение Windows и закройте другие приложения, использующие камеру." if camera else "Не удалось прочитать мосты. Выберите изображение с QR-кодом моста Tor.")
                     self.poll()
                 self.completed.emit(finish)
 
@@ -1680,7 +1721,7 @@ class Backend(QObject):
             alerts=", ".join(name(v) for v in s.get("degraded",[])),
             probeMessage=worker.snapshot("exceptions.json").get("message","") if self.runner else "",
             counters=counters, timeline=self.timeline, timelineEnd=self.timelineEnd,
-            task=self.task, taskReport=self.taskReport, frame=self.frame,
+            task=self.task, taskReport=self.taskReport,
             heading=labels.get(phase, "Подключение"),
             phase=phase,
             detail=detail,

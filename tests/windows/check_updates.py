@@ -21,23 +21,25 @@ def children(item):
 def test(shell):
     w=shell.window
     u=shell.backend.updates
-    w.setProperty('page',5)
+    next(i for i in children(w.contentItem()) if i.objectName()=='versionButton').click()
     yield
     def find(name):
         return next(i for i in children(w.contentItem()) if i.objectName()==name and i.isVisible())
+    assert w.property('page')==5
     row=find('updatesHeading')
     view=row.parentItem()
     while view and view.property('contentY') is None:
         view=view.parentItem()
-    view.setProperty('contentY',view.property('contentY')+row.mapToItem(view,QPointF()).y()-30)
+    assert 0 <= row.mapToItem(view,QPointF()).y() < 100
     find('autoUpdates').click()
     assert not u.auto and not q.load('updates.json',{})['auto']
     find('previewUpdates').click()
     assert u.preview
-    update_client.check=lambda *_:dict(version='0.6.1',notes='Новая версия Dare с улучшениями подключения и диагностики.',size=82000000,playerChanged=False)
+    update_client.check=lambda *_:dict(version='0.7.1',notes='Новая версия Dare с улучшениями подключения и диагностики.',size=82000000,playerChanged=False)
     find('checkUpdates').clicked.emit()
     yield
     assert u.phase=='available' and find('downloadUpdate').isEnabled(),u.phase
+    assert '0.7.1' in find('versionButton').property('text')
     w.grabWindow().save(str(out/'updates-ui.png'))
     w.resize(600,540)
     yield

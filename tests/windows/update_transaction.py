@@ -66,3 +66,16 @@ with tempfile.TemporaryDirectory(dir=os.environ['TEMP']) as tmp:
         assert marker.read_text()=='keep' and (app/'Data/profile').read_text()=='profile'
 print('Signature, downgrade, channels, disk, traversal, locked file, both layouts and rollback OK')
 
+
+marker=release.parent/'update-marker.txt'
+if marker.exists():
+    body='Release notes\n'+marker.read_text('ascii')
+    item=entry('v'+info['version'],True)
+    item.update(body=body,html_url='https://github.com/owner/project/releases/tag/v'+info['version'])
+    item['assets'][0].update(size=info['size'],digest='sha256:'+info['sha256'],id=10)
+    with patch('update_client.read',return_value=json.dumps([item])) as get:
+        found=client.check(12345,True,'0.6.1-beta.1')
+        assert get.call_count==1 and found['notes']=='Release notes' and found['signed']==raw
+    with tempfile.TemporaryDirectory(dir=os.environ['TEMP']) as tmp:
+        apply.unpack(release/client.ZIP,info,Path(tmp)/'new')
+    print('Inline manifest, signed ZIP extraction and runtime/VERSION OK')

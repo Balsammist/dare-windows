@@ -43,7 +43,8 @@ def unpack(path, info, target):
                     shutil.copyfileobj(src,dst,1024**2)
     if not all((target/n).exists() for n in FILES) or not (target/'runtime/bin/pythonw.exe').is_file():
         raise ValueError('payload')
-    if 'versionLabel:"'+info['version']+'"' not in (target/'runtime/quick/Main.qml').read_text('utf8'):
+    marker=target/'runtime/VERSION'
+    if not marker.is_file() or marker.read_text('ascii').strip()!=info['version']:
         raise ValueError('version')
 
 

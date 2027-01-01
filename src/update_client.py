@@ -12,7 +12,7 @@ from pathlib import Path
 
 from update_signature import verify
 
-VERSION = '0.6.1-beta.1'
+VERSION = '0.7.0-beta.2'
 REPO = 'https://api.github.com/repositories/1517067364'
 ZIP = 'Dare-Portable-x64.zip'
 MANIFEST = 'Dare-Windows-x64.json'
@@ -111,7 +111,13 @@ def check(port,preview,current=VERSION):
     if not chosen:
         return None
     number,release,assets=chosen
-    signed=read(asset_url(assets[MANIFEST]),port,4096,True)
+    notes=release.get('body') or ''
+    marker=re.search(r'<!-- dare-update-v1:([A-Za-z0-9+/=]{1,5464}) -->',notes)
+    if marker:
+        signed=base64.b64decode(marker[1],validate=True)
+        notes=notes.replace(marker[0],'').strip()
+    else:
+        signed=read(asset_url(assets[MANIFEST]),port,4096,True)
     info=decode(signed)
     asset=assets[ZIP]
     if (version(info['version'])!=number or asset['size']!=info['size']
@@ -127,7 +133,7 @@ def check(port,preview,current=VERSION):
         if not origin:
             raise ValueError('repository')
         module_url='https://raw.githubusercontent.com/'+origin[1]+'/modules-windows/'+path
-    return dict(info,modulesUrl=module_url,url=asset_url(asset),notes=(release.get('body') or '')[:2400],
+    return dict(info,modulesUrl=module_url,url=asset_url(asset),notes=notes[:2400],
                 signed=signed,playerChanged=(ROOT/'player').exists() and
                 json.loads((ROOT/'modules.json').read_text('utf8'))['player']['hash']!=info['player'])
 

@@ -16,6 +16,7 @@ ROOT=Path(__file__).resolve().parent
 APP=ROOT.parent
 CACHE=STATE/'update-cache'
 PREFS='updates.json'
+INTERVAL=30*60
 
 
 def safe_dir(path):
@@ -60,24 +61,29 @@ class Updates(QObject):
     def __init__(self,parent,local_apps):
         super().__init__(parent)
         self.local_apps=local_apps
+        self.prefs={}
         try:
             prefs=load(PREFS,{})
+            if not isinstance(prefs,dict) or prefs.get('schema',0) not in (0,1):
+                raise ValueError('unknown preferences')
+            self.prefs=prefs
             self.auto=prefs.get('auto',True) is True
             self.preview=prefs.get('preview',False) is True
             self.last=int(prefs.get('last',0))
             if not 0<=self.last<=time.time():
                 self.last=0
         except (OSError,ValueError,AttributeError,TypeError):
-            self.auto,self.preview,self.last=True,False,0
+            self.prefs=None
+            self.auto,self.preview,self.last=False,False,0
         self.info=self.archive=self.player=None
         self.phase='idle'
-        self.message=''
+        self.message='' if self.prefs is not None else 'Не удалось прочитать настройки обновлений. Файл сохранён без изменений.'
         self.cancel=threading.Event()
         self.done.connect(self.finish)
         self.progress.connect(self.show)
         self.next_attempt=0
         self.window=None
-        self.timer=QTimer(self,interval=900000)
+        self.timer=QTimer(self,interval=30000)
         self.timer.timeout.connect(self.periodic)
 
     def start(self,window):
@@ -90,6 +96,8 @@ class Updates(QObject):
             elif (work/'failed').exists():
                 self.message='Обновление не установлено. Запущена предыдущая версия.'
             QTimer.singleShot(5000,self.cleanup)
+        if self.prefs is not None and 'schema' not in self.prefs and (STATE/PREFS).exists():
+            self.persist()
         self.timer.start()
         QTimer.singleShot(20000,self.periodic)
 
@@ -113,7 +121,13 @@ class Updates(QObject):
 
     def persist(self):
         try:
-            save(STATE/PREFS,dict(auto=self.auto,preview=self.preview,last=self.last))
+            if self.prefs is None:
+                raise OSError('unknown preferences')
+            data=dict(self.prefs,schema=1,auto=self.auto,preview=self.preview,last=self.last)
+            if 'schema' not in self.prefs and (STATE/PREFS).exists():
+                save(STATE/'updates-v0.backup.json',self.prefs)
+            save(STATE/PREFS,data)
+            self.prefs=data
         except OSError:
             self.message='Не удалось сохранить настройки обновлений.'
         self.changed.emit()
@@ -139,13 +153,13 @@ class Updates(QObject):
             self.info=self.archive=self.player=None
             self.phase='idle'
             self.message=''
-            self.last=0
+            self.last=self.next_attempt=0
         self.persist()
 
     @Slot()
     def periodic(self):
         if (self.auto and self.window and not self.window.property('welcoming') and
-                time.time()>=max(self.last+86400,self.next_attempt) and self.phase in ('idle','error')):
+                time.time()>=max(self.last+INTERVAL,self.next_attempt) and self.phase in ('idle','error','available')):
             self.check(False)
 
     def port(self):
@@ -153,7 +167,10 @@ class Updates(QObject):
         if b.runner:
             if b.current.get('phase')!='online':
                 raise ValueError('connecting')
-            return b.visible['port']
+            port=b.visible.get('port')
+            if not port:
+                raise ValueError('port')
+            return port
         return None
 
     @Slot(str)
@@ -165,7 +182,7 @@ class Updates(QObject):
     def finish(self,fn):
         fn()
 
-    def run(self,fn,success,retry):
+    def run(self,fn,success,retry,port):
         self.cancel.clear()
         def work():
             try:
@@ -176,7 +193,9 @@ class Updates(QObject):
                 reason='Не удалось проверить выпуск. Проверьте подпись, версию и целостность пакета.'
             except Exception as e:
                 reason=('Недостаточно места на диске.' if str(e)=='space'
-                        else 'Проверка или загрузка не удалась. Проверьте соединение и повторите попытку.')
+                        else 'GitHub временно ограничил доступ. Повторите проверку позже.' if getattr(e,'code',0) in (403,429)
+                        else 'GitHub недоступен через Dare. Проверьте соединение или смените маршрут.' if port
+                        else 'Не удалось связаться с GitHub. Для обновления нужен доступ в интернет. Подключите Dare и повторите попытку.')
             else:
                 self.done.emit(lambda:success(result))
                 return
@@ -194,9 +213,10 @@ class Updates(QObject):
             port=self.port()
         except ValueError:
             if manual:
-                self.show('Дождитесь подключения Dare.')
+                self.show('Нет рабочего подключения. Дождитесь соединения Dare и повторите попытку.')
             return
-        self.next_attempt=time.time()+3600
+        self.next_attempt=time.time()+INTERVAL
+        previous=(self.info or {}).get('version')
         self.phase='checking'
         self.show('Проверяем выпуски на GitHub…')
         def success(info):
@@ -205,9 +225,9 @@ class Updates(QObject):
             self.phase='available' if info else 'idle'
             self.message='Доступна версия '+info['version'] if info else 'У вас актуальная версия.'
             self.persist()
-            if info and not manual:
+            if info and info['version']!=previous and not manual:
                 self.parent().notice.emit(self.message+' Откройте настройки Dare.')
-        self.run(lambda:api.check(port,self.preview),success,'error')
+        self.run(lambda:api.check(port,self.preview),success,'available' if self.info else 'error',port)
 
     @Slot()
     def fetch(self):
@@ -219,7 +239,7 @@ class Updates(QObject):
         try:
             port=self.port()
         except ValueError:
-            self.show('Дождитесь подключения Dare.')
+            self.show('Нет рабочего подключения. Дождитесь соединения Dare и повторите попытку.')
             return
         self.phase='loading'
         info=self.info
@@ -245,7 +265,7 @@ class Updates(QObject):
             self.archive,self.player=paths
             self.phase='ready'
             self.show('Загрузка завершена. Подпись и SHA-256 проверены.')
-        self.run(work,success,'available')
+        self.run(work,success,'available',port)
 
     @Slot()
     def pause(self):

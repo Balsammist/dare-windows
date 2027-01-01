@@ -70,7 +70,10 @@ def main():
         evp('MD_CTX_free',None,P)(ctx)
         evp('PKEY_free',None,P)(handle)
     envelope={k:base64.b64encode(v).decode() for k,v in [('payload',raw),('signature',signature)]}
-    (args.release/'Dare-Windows-x64.json').write_text(json.dumps(envelope),encoding='ascii')
+    signed=json.dumps(envelope).encode('ascii')
+    (args.release/'Dare-Windows-x64.json').write_bytes(signed)
+    marker='<!-- dare-update-v1:'+base64.b64encode(signed).decode('ascii')+' -->'
+    (args.release.parent/'update-marker.txt').write_text(marker,encoding='ascii')
 
 if __name__=='__main__':
     main()

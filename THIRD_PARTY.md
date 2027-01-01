@@ -12,3 +12,10 @@
 * Библиотеки среды выполнения Microsoft Visual C++ поступают вместе с дистрибутивами CPython и Qt. На них распространяются условия Microsoft.
 
 Внешние сервисы и торговые марки принадлежат их владельцам. Dare — независимый проект. Discord, Drover, Tor Portable, пользовательские профили и ключи WARP в комплект не входят.
+
+## QR scanner
+
+Camera interaction and tracking in Main.qml and win_task.py adapted for Qt from
+[exteraGram CameraScanActivity](https://github.com/exteraSquad/exteraGram/blob/main/TMessagesProj/src/main/java/org/telegram/ui/CameraScanActivity.java)
+and [Telegram for Android](https://github.com/DrKLO/Telegram/blob/master/TMessagesProj/src/main/java/org/telegram/ui/CameraScanActivity.java).
+Credit to Telegram and exteraGram contributors, GNU GPL. Android code and assets are not bundled.

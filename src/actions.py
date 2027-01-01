@@ -493,7 +493,17 @@ def create_device(slot, consent=False, direct=True, via_tor=False, resume=False)
                 key, device = new_device(**connection)
             except RuntimeError as exc:
                 record_failure('Регистрация', exc)
-                raise Problem(f'{explain(exc)} · {via}. Профиль не получен. Проверьте доступ к api.cloudflareclient.com.') from None
+                if 'HTTP 429' in str(exc):
+                    advice='Cloudflare ограничил частоту запросов. Повторите позже.'
+                elif 'HTTP 403' in str(exc):
+                    advice='Cloudflare отклонил запрос. Смените подключение или импортируйте файл .conf.'
+                elif via_tor:
+                    advice='Проверьте, что Tor подключён и открывает сайты. Попробуйте другой мост.'
+                elif direct:
+                    advice='Для регистрации нужен доступ к Cloudflare. Подключите Tor и повторите запрос через него.'
+                else:
+                    advice='Проверьте, что локальный прокси работает и открывает сайты.'
+                raise Problem(f'Не удалось создать профиль WARP {via}. {advice} {explain(exc)}') from None
             path = Path(tempfile.mkdtemp(dir=folder))
             save(path/'key',key.decode())
             save(path/'registration.json',dict(device,_via_tor=via_tor))

@@ -57,16 +57,16 @@ ApplicationWindow {
                 LabelText {text:"Dare Portable";font.pixelSize:20;font.weight:600;color:"#aec7ff"}
             }
             LabelText {text:profile.existing?"Откройте профиль":"Как защитить профиль?";font.pixelSize:29;color:"#e2e2eb";font.weight:600}
-            LabelText {text:profile.existing?"Введите пароль, который вы задали при первом запуске Dare.":"В профиле хранятся ключи WARP и адреса мостов Tor. Выберите, как будете пользоваться Dare."}
+            LabelText {text:profile.existing?"Введите пароль профиля Dare, чтобы расшифровать ключи WARP и мосты Tor. Это не пароль Windows.":"Dare шифрует ключи WARP и адреса мостов Tor. Для подключения пароль не нужен."}
             Option {
                 visible:!profile.existing;locked:false;objectName:"noPassword"
                 text:"Без пароля на этом компьютере"
-                note:"Windows откроет ключи автоматически. В другой учётной записи или на другом ПК понадобится новый профиль."
+                note:"Выберите для личного ПК. Windows откроет профиль только в вашей учётной записи на этом компьютере."
             }
             Option {
                 visible:!profile.existing;locked:true;objectName:"usePassword"
                 text:"С паролем для переноса"
-                note:"Можно перенести папку Dare на другой компьютер. Забудете пароль — восстановить профиль не получится."
+                note:"Для флешки или другого ПК. Придумайте пароль для открытия профиля при каждом запуске. Dare не хранит пароль и не сможет его восстановить."
             }
             Entry {
                 id:pass;objectName:"pass";visible:gate.withPassword
@@ -77,7 +77,7 @@ ApplicationWindow {
             LabelText {visible:!!text;text:gate.problem;color:"#ffb4ab"}
             Button {
                 id:go;objectName:"unlock";Layout.fillWidth:true;implicitHeight:50
-                text:profile.existing?"Открыть Dare":gate.withPassword?"Сохранить пароль":"Продолжить без пароля"
+                text:profile.existing?"Открыть Dare":gate.withPassword?"Защитить профиль":"Продолжить без пароля"
                 background:Rectangle {color:parent.down?"#92afe7":"#aec7ff";radius:25;border.width:parent.visualFocus?3:0;border.color:"white"}
                 contentItem:Text {text:go.text;color:"#102e60";font.pixelSize:16;font.weight:600;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
                 onClicked:{

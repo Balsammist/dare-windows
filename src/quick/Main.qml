@@ -166,12 +166,12 @@ ApplicationWindow {
                                     onClicked:if(running)backend.check();else tour.enableRoute("warp",true)
                                 }
                             }
-                            ActionButton {objectName:"skipWarp";visible:tour.step===1;kind:"text";text:"Продолжить без WARP";enabled:!app.cfg.profileBusy;onClicked:tour.withoutRoute("warp")}
+                            ActionButton {Layout.alignment:Qt.AlignRight;objectName:"skipWarp";visible:tour.step===1;kind:"text";text:"Продолжить без WARP";enabled:!app.cfg.profileBusy;onClicked:tour.withoutRoute("warp")}
                             Toggle {objectName:"builtInTor";visible:tour.step===2 && app.hasTor;enabled:false;checked:true;text:"Tor";hint:"Встроен в Dare. Подключение можно изменить на вкладке Tor."}
                             Note {visible:tour.step===2 && !app.hasPlayer;text:app.online?"Модуль проверки YouTube загрузится через Dare.":app.net.running?"Дождитесь подключения Dare или выберите ZIP.":"Можно скачать модуль проверки YouTube напрямую или выбрать ZIP."}
                             ModuleCard {moduleKey:"player";visible:tour.step===2 && !app.hasPlayer}
                             Note {visible:tour.step===2 && app.hasPlayer;color:app.mint;text:"Модуль проверки YouTube установлен"}
-                            ActionButton {visible:tour.step===2 && !app.hasPlayer;enabled:!modules.activeKey;text:"Установить из ZIP";kind:"text";onClicked:present(offlinePackage)}
+                            ActionButton {Layout.alignment:Qt.AlignRight;visible:tour.step===2 && !app.hasPlayer;enabled:!modules.activeKey;text:"Установить из ZIP";kind:"text";onClicked:present(offlinePackage)}
                             Dialogs.FileDialog {
                                 id:offlinePackage
                                 nameFilters:["Модули Dare (*.zip)"]
@@ -190,7 +190,7 @@ ApplicationWindow {
                                     onClicked:if(running)backend.check();else tour.enableRoute("tor",true)
                                 }
                             }
-                            ActionButton {objectName:"skipTor";visible:tour.step===3;kind:"text";text:"Продолжить без Tor";onClicked:tour.withoutRoute("tor")}
+                            ActionButton {Layout.alignment:Qt.AlignRight;objectName:"skipTor";visible:tour.step===3;kind:"text";text:"Продолжить без Tor";onClicked:tour.withoutRoute("tor")}
                             Note {visible:tour.step===3 && !app.hasTor;text:"Файлы Tor не найдены. Распакуйте Dare заново или повторите установку."}
                             Card {
                                 visible:tour.step===4
@@ -207,11 +207,12 @@ ApplicationWindow {
                         }
                     }
                     RowLayout {
+                        Layout.fillWidth:true;spacing:12
                         ActionButton {objectName:"setupBack";visible:tour.step>0;text:"Назад";kind:"text";enabled:!app.cfg.profileBusy && !modules.activeKey;onClicked:tour.step=tour.steps[tour.steps.indexOf(tour.step)-1]}
-                        ActionButton {visible:tour.step===0;text:"Настроить позже";kind:"text";onClicked:if(modules.finishSetup())app.welcoming=false}
                         Item {Layout.fillWidth:true}
+                        ActionButton {visible:tour.step===0;text:"Настроить позже";kind:"text";onClicked:if(modules.finishSetup())app.welcoming=false}
                         ActionButton {
-                            objectName:"setupNext";visible:tour.canAdvance;kind:tour.skipping?"text":"filled";enabled:!app.cfg.profileBusy && modules.activeKey!=="tor"
+                            objectName:"setupNext";visible:tour.canAdvance;kind:tour.skipping?"tonal":"filled";enabled:!app.cfg.profileBusy && modules.activeKey!=="tor"
                             text:tour.step===0?"Начать":tour.step===4?"Открыть Dare":tour.skipping?"Пропустить":"Далее"
                             onClicked:tour.next()
                         }
@@ -256,7 +257,7 @@ ApplicationWindow {
     readonly property color outline: "#444751"
     readonly property color mint: "#94d5c6"
     readonly property color warning: "#ffb4ab"
-    readonly property string versionLabel:"0.6.1-beta.1"
+    readonly property string versionLabel:"0.7.0-beta.2"
     readonly property var historyColors:[mint,"#ffa063","#c599fa",outline]
     readonly property var historyLabels:["Доступно","Сбой","Выключено","Нет данных"]
     readonly property var titles: ["Главная","Tor","WARP","Маршруты","Диагностика","Настройки"]
@@ -269,6 +270,10 @@ ApplicationWindow {
     function toast(msg) {
         if (portsDialog.visible && portsDialog.submitting) { portsDialog.message=msg; return }
         snackText.text=msg; snack.open(); hideSnack.restart()
+    }
+    function openUpdates(){
+        app.navigate(5)
+        Qt.callLater(function(){if(app.page===5 && active.item)active.item.showUpdates()})
     }
     function navigate(i) { app.page=i; scroll.contentItem.contentY=0 }
     onPageChanged: scroll.contentItem.contentY=0
@@ -412,6 +417,7 @@ ApplicationWindow {
         color: app.container; radius:20
         implicitHeight: body.implicitHeight+32
         Layout.fillWidth:true
+        property alias gap:body.spacing
         default property alias widgets: body.data
         CardBody {
             id:body
@@ -594,7 +600,7 @@ ApplicationWindow {
             Txt {visible:app.expanded;text:"Dare";font.pixelSize:26;font.weight:500;anchors.verticalCenter:parent.verticalCenter}
         }
         Column {
-            anchors {top:parent.top;topMargin:96;left:parent.left;right:parent.right}
+            anchors {top:parent.top;topMargin:app.height<530?74:96;left:parent.left;right:parent.right}
             spacing:4
             Repeater {
                 model:app.titles
@@ -603,7 +609,7 @@ ApplicationWindow {
                     required property int index
                     required property string modelData
                     readonly property bool chosen:app.page===index
-                    width:rail.width;height:app.expanded?56:60
+                    width:rail.width;height:app.expanded?56:app.height<530?58:60
                     hoverEnabled:true
                     Accessible.name:modelData;Accessible.role:Accessible.PageTab;Accessible.selected:chosen
                     focusPolicy:Qt.StrongFocus
@@ -630,7 +636,19 @@ ApplicationWindow {
                 }
             }
         }
-        Txt {visible:parent.height>560;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:22;text:app.expanded?"Dare  "+app.versionLabel:app.versionLabel.split(" ")[0];color:app.subtle;font.pixelSize:12}
+        AbstractButton {
+            id:versionButton;objectName:"versionButton"
+            readonly property string available:updater.state.version
+            anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom
+            anchors.bottomMargin:app.height<530?4:16
+            width:parent.width-12;height:40;hoverEnabled:true
+            text:available?"↑ "+available:app.versionLabel
+            Accessible.name:available?"Доступна версия "+available:"Обновления Dare "+app.versionLabel
+            background:Rectangle {radius:20;color:versionButton.available?app.primary:versionButton.hovered?app.secondaryContainer:app.container;border.color:versionButton.visualFocus?app.primary:"transparent"}
+            contentItem:Txt {text:versionButton.text;color:versionButton.available?app.inkPrimary:app.subtle;font.pixelSize:app.expanded?14:12;minimumPixelSize:9;fontSizeMode:Text.HorizontalFit;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
+            onClicked:app.openUpdates()
+        }
+
     }
     Item {
         id:main
@@ -714,6 +732,7 @@ ApplicationWindow {
                     }
                 }
                 Txt {text:transfer.label;Layout.fillWidth:true;font.pixelSize:14;elide:Text.ElideRight}
+                ActionButton {text:"Отменить";kind:"text";onClicked:modules.cancelDownload()}
                 ActionButton {visible:!app.welcoming;kind:"text";text:"Модули";onClicked:{app.navigate(5); Qt.callLater(function(){scroll.contentItem.contentY=Math.max(0,scroll.contentHeight-scroll.availableHeight)})}}
             }
         }
@@ -727,7 +746,7 @@ ApplicationWindow {
             scrollLabel:app.titles[app.page]
             anchors {left:parent.left;right:parent.right;top:transfer.bottom;topMargin:transfer.progress*8;bottom:parent.bottom}
             contentWidth:availableWidth
-            contentHeight:active.height>availableHeight?active.height+24:active.height
+            contentHeight:active.height>height?active.height+24:active.height
             ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
             Loader {
                 id:active
@@ -881,6 +900,7 @@ ApplicationWindow {
                 Tile {text:"Страны выхода";symbol:"\ue894";detail:app.cfg.countries;onClicked:present(countryDialog)}
             }
             Card {
+                gap:14
                 RowLayout {
                     Heading {text:"Мосты";font.pixelSize:22}
                     ActionButton {
@@ -946,8 +966,8 @@ ApplicationWindow {
                         readonly property bool testing:torView.ping.key===modelData.identity
                         readonly property string title:modelData.transport+"  ·  № "+(index+1)
                         visible:torView.matches(modelData)
-                        Layout.fillWidth:true;spacing:4
-                        Line {}
+                        Layout.fillWidth:true;spacing:8
+                        Line {Layout.bottomMargin:4}
                         Toggle {
                             objectName:"bridgeSwitch"+bridgeRow.index
                             text:bridgeRow.title
@@ -1013,7 +1033,7 @@ ApplicationWindow {
                                 }
                             }
                         }
-                        Note {visible:!!text;text:bridgeRow.modelData.detail}
+                        Note {visible:!!text && !bridgeRow.testing;Layout.leftMargin:12;Layout.rightMargin:12;Layout.bottomMargin:6;text:bridgeRow.modelData.detail}
                     }
                 }
             }
@@ -1813,6 +1833,12 @@ ApplicationWindow {
         id:preferences
         ColumnLayout {
             Component.onCompleted:{backend.syncLogin();backend.syncDiscord()}
+            function showUpdates(){
+                const view=scroll.contentItem
+                const top=updateCard.mapToItem(view.contentItem,0,0).y
+                view.contentY=Math.max(0,Math.min(scroll.contentHeight-scroll.availableHeight,top-8))
+                updateCard.forceActiveFocus()
+            }
             function showHistory() { focusHistory.restart() }
             Timer {
                 id:focusHistory
@@ -1910,18 +1936,19 @@ ApplicationWindow {
                 }
             }
             Card {
-                Heading {text:"Dare "+app.versionLabel+" · Windows x64"}
+                Tile {text:"Dare "+app.versionLabel+" · Windows x64";detail:updater.state.version?"Доступна версия "+updater.state.version:"Обновления";onClicked:app.openUpdates()}
                 Note {text:"Для запуска Tor проверьте время Windows и подключение к сети."}
                 Note {text:"Dare работает как локальный прокси. При выходе из приложения соединение закроется."}
                 ActionButton {objectName:"showWelcome";kind:"text";text:"Открыть первую настройку";onClicked:app.welcoming=true}
             }
             Card {
                 id:updateCard
+                border.color:activeFocus?app.primary:"transparent"
                 readonly property var view:updater.state
                 property bool expandedNotes:false
                 Heading {text:"Обновления";objectName:"updatesHeading"}
                 Note {text:"Dare "+app.versionLabel+"  ·  Windows x64"+(updateCard.view.last?"\nПоследняя проверка "+updateCard.view.last:"")}
-                Toggle {objectName:"autoUpdates";text:"Проверять автоматически";hint:"Раз в сутки через GitHub. Установка только с вашего согласия.";checked:updateCard.view.auto;enabled:!updateCard.view.busy;onClicked:updater.option("auto",checked)}
+                Toggle {objectName:"autoUpdates";text:"Проверять автоматически";hint:"Каждые 30 минут через GitHub. Установка только с вашего согласия.";checked:updateCard.view.auto;enabled:!updateCard.view.busy;onClicked:updater.option("auto",checked)}
                 Toggle {objectName:"previewUpdates";text:"Предварительные версии";hint:"Включить бета-версии и кандидатов в релиз.";checked:updateCard.view.preview;enabled:!updateCard.view.busy;onClicked:updater.option("preview",checked)}
                 Note {visible:!!text;text:updateCard.view.message;textFormat:Text.PlainText;color:app.primary}
                 ColumnLayout {
@@ -1978,8 +2005,9 @@ ApplicationWindow {
                                 text:modelData.busy?(modelData.paused?"Продолжить":"Пауза"):modelData.message==="Продолжить загрузку"?"Продолжить":modelData.message?"Повторить":"Установить"
                                 onClicked:if(modelData.busy)modules.stop();else modules.start(modelData.key,moduleUrl.text.trim())
                             }
+                            ActionButton {visible:modelData.busy;text:"Отменить";kind:"text";onClicked:modules.cancelDownload()}
                             ActionButton {
-                                kind:"text";text:"Выбрать ZIP";enabled:modelData.enabled
+                                kind:"text";visible:!modelData.busy;text:"Выбрать ZIP";enabled:modelData.enabled
                                 onClicked:{moduleFile.moduleKey=modelData.key;moduleFile.open()}
                             }
                         }
@@ -2044,17 +2072,21 @@ ApplicationWindow {
                     }
                 }
             }
-            ActionButton {
-                objectName:"offer_"+offer.moduleKey
-                property bool tracking:!!offer.info?.busy && visible
-                onTrackingChanged:if(tracking)app.inlineControl=this
-                Component.onCompleted:if(tracking)app.inlineControl=this
-                Layout.alignment:Qt.AlignRight|Qt.AlignVCenter
-                kind:"filled"
-                enabled:!!offer.info && (offer.info.enabled || offer.info.busy)
-                text:offer.info?.busy?(offer.info.paused?"Продолжить":"Пауза"):offer.info?.message==="Пауза"?"Продолжить":offer.info?.message==="Продолжить загрузку"?"Продолжить":offer.info?.message?"Повторить":"Установить"
-                Accessible.name:text+" · "+offer.title
-                onClicked:if(offer.info.busy)modules.stop();else modules.start(offer.moduleKey,modules.source)
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                ActionButton {visible:!!offer.info?.busy;kind:"text";text:"Отменить";onClicked:modules.cancelDownload()}
+                ActionButton {
+                    objectName:"offer_"+offer.moduleKey
+                    property bool tracking:!!offer.info?.busy && visible
+                    onTrackingChanged:if(tracking)app.inlineControl=this
+                    Component.onCompleted:if(tracking)app.inlineControl=this
+                    Layout.alignment:Qt.AlignRight|Qt.AlignVCenter
+                    kind:"filled"
+                    enabled:!!offer.info && (offer.info.enabled || offer.info.busy)
+                    text:offer.info?.busy?(offer.info.paused?"Продолжить":"Пауза"):offer.info?.message==="Пауза"?"Продолжить":offer.info?.message==="Продолжить загрузку"?"Продолжить":offer.info?.message?"Повторить":"Установить"
+                    Accessible.name:text+" · "+offer.title
+                    onClicked:if(offer.info.busy)modules.stop();else modules.start(offer.moduleKey,modules.source)
+                }
             }
         }
     }
@@ -2195,12 +2227,18 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill:parent;spacing:16
             Heading {text:"При закрытии окна";font.pixelSize:24}
-            Note {text:app.cfg.tray?"В трее Dare продолжит работу. Для полного выхода выберите «Выход» в меню значка.":"Значок отключён. Dare свернётся на панель задач."}
-            RowLayout {
-                Layout.alignment:Qt.AlignRight
-                ActionButton {text:"Выходить";kind:"text";onClicked:{backend.setCloseAction("quit");closeDialog.close()}}
-                ActionButton {text:app.cfg.tray?"В трей":"Свернуть";kind:"filled";onClicked:{backend.setCloseAction("tray");closeDialog.close()}}
+            Tile {
+                text:app.cfg.tray?"Сворачивать в трей":"Сворачивать на панель задач"
+                detail:app.cfg.tray?"Соединение останется активным. Для выхода откройте меню значка Dare в трее.":"Dare продолжит работать в свёрнутом окне."
+                engaged:app.cfg.close_action!=="quit";endSymbol:engaged?"\ue5ca":""
+                onClicked:{backend.setCloseAction("tray");closeDialog.close()}
             }
+            Tile {
+                text:"Выходить из Dare";detail:"При закрытии окна соединение прервётся."
+                engaged:app.cfg.close_action==="quit";endSymbol:engaged?"\ue5ca":""
+                onClicked:{backend.setCloseAction("quit");closeDialog.close()}
+            }
+            ActionButton {Layout.alignment:Qt.AlignRight;text:"Отмена";kind:"text";onClicked:closeDialog.close()}
         }
     }
     Sheet {
@@ -2438,6 +2476,105 @@ ApplicationWindow {
         nameFilters:["QR (*.png *.jpg *.jpeg)"]
         onAccepted:backend.scan(selectedFile)
     }
+    // Desktop adaptation of exteraGram CameraScanActivity. See THIRD_PARTY.md.
+    Popup {
+        id:finder;objectName:"cameraScanner"
+        anchors.centerIn:Overlay.overlay
+        modal:true;focus:true;padding:0
+        width:app.width;height:app.height
+        background:Rectangle {color:"black"}
+        closePolicy:Popup.CloseOnEscape
+        property bool completed:false
+        onOpened:completed=false
+        onClosed:if(!completed)backend.cancelTask()
+        Connections {
+            target:backend
+            function onPreviewChanged(){if(finder.visible && !backend.cameraPreview){finder.completed=true;finder.close()}}
+        }
+        contentItem:Item {
+            Image {
+                id:video;anchors.fill:parent;source:backend.cameraPreview
+                fillMode:Image.PreserveAspectFit;cache:false
+            }
+            Item {
+                id:mask;anchors.centerIn:parent;width:video.paintedWidth;height:video.paintedHeight
+                readonly property var box:backend.cameraBox
+                readonly property int stateCode:box[4] || 0
+                property bool suggestDistance:false
+                Timer {
+                    interval:4500;repeat:true;running:finder.visible && !!backend.cameraPreview && !mask.stateCode
+                    onRunningChanged:if(!running)mask.suggestDistance=false
+                    onTriggered:mask.suggestDistance=true
+                }
+                readonly property real side:Math.min(width,height)/1.5
+                property real appear:backend.cameraPreview?1:0
+                Behavior on appear {enabled:!app.reduceMotion;NumberAnimation {duration:430;easing.type:Easing.OutBack;easing.overshoot:.6}}
+                property real capture:stateCode?1:0
+                Behavior on capture {enabled:!app.reduceMotion;NumberAnimation {duration:300;easing.type:Easing.OutCubic}}
+                property rect targetBox:Qt.rect(0,0,0,0)
+                onBoxChanged:if(box[4])targetBox=Qt.rect(box[0]*width,box[1]*height,(box[2]-box[0])*width,(box[3]-box[1])*height)
+                property real bx:targetBox.x
+                property real by:targetBox.y
+                property real bw:targetBox.width
+                property real bh:targetBox.height
+                Behavior on bx {enabled:!app.reduceMotion && mask.capture>.5;NumberAnimation {duration:32}}
+                Behavior on by {enabled:!app.reduceMotion && mask.capture>.5;NumberAnimation {duration:32}}
+                Behavior on bw {enabled:!app.reduceMotion && mask.capture>.5;NumberAnimation {duration:32}}
+                Behavior on bh {enabled:!app.reduceMotion && mask.capture>.5;NumberAnimation {duration:32}}
+                readonly property rect lastBox:Qt.rect(bx,by,bw,bh)
+                readonly property real cx:width/2+(lastBox.x+lastBox.width/2-width/2)*capture
+                readonly property real cy:height/2+(lastBox.y+lastBox.height/2-height/2)*capture
+                readonly property real rw:(side+(lastBox.width-side)*capture)*(.5+.5*appear)
+                readonly property real rh:(side+(lastBox.height-side)*capture)*(.5+.5*appear)
+                readonly property real leftEdge:cx-rw/2
+                readonly property real topEdge:cy-rh/2
+                readonly property color shade:Qt.rgba(0,0,0,1-(.5-.25*capture)*Math.min(1,appear))
+                Rectangle {width:parent.width;height:mask.topEdge;color:mask.shade}
+                Rectangle {width:parent.width;y:mask.topEdge+mask.rh;height:parent.height-y;color:mask.shade}
+                Rectangle {width:mask.leftEdge;y:mask.topEdge;height:mask.rh;color:mask.shade}
+                Rectangle {x:mask.leftEdge+mask.rw;width:parent.width-x;y:mask.topEdge;height:mask.rh;color:mask.shade}
+                Rectangle {x:mask.leftEdge;y:mask.topEdge;width:mask.rw;height:mask.rh;color:"black";opacity:Math.max(0,1-mask.appear)}
+                Repeater {
+                    model:4
+                    Canvas {
+                        required property int index
+                        readonly property real arm:Math.max(8,Math.min(mask.rw,mask.rh)/2*(1-Math.min(1,Math.pow(mask.appear,1.8)))+20*Math.min(1,Math.pow(mask.appear,1.8)))
+                        width:arm+8;height:width
+                        x:mask.leftEdge+(index%2?mask.rw-width+4:-4)
+                        y:mask.topEdge+(index>1?mask.rh-height+4:-4)
+                        transform:Scale {origin.x:width/2;origin.y:height/2;xScale:index%2?-1:1;yScale:index>1?-1:1}
+                        opacity:Math.min(1,mask.appear)
+                        onArmChanged:requestPaint()
+                        onPaint:{
+                            const p=getContext("2d");p.reset();p.lineWidth=4;p.lineCap="round";p.strokeStyle="white"
+                            p.beginPath();p.moveTo(4,arm+4);p.lineTo(4,11);p.quadraticCurveTo(4,4,11,4);p.lineTo(arm+4,4);p.stroke()
+                        }
+                    }
+                }
+            }
+            Txt {
+                anchors.horizontalCenter:parent.horizontalCenter;y:Math.max(20,(parent.height-mask.side)/4-14)
+                text:backend.cameraPreview?"Сканировать QR-код":"Включаем камеру…"
+                font.pixelSize:22;font.weight:600;color:"white";opacity:1-mask.capture
+            }
+            Rectangle {
+                anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:16
+                width:Math.min(parent.width-40,580);height:scanHint.implicitHeight+20
+                radius:18;color:"#c0111318"
+                Txt {
+                    id:scanHint;objectName:"scanHint";anchors.centerIn:parent;width:parent.width-32
+                    horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;elide:Text.ElideNone
+                    color:mask.stateCode===2?app.mint:"white"
+                    text:mask.stateCode===2?"Мост распознан. Проверьте его в списке.":
+                         mask.stateCode===1?"Код прочитан, но мосты Tor в нём не найдены. Покажите QR с адресом моста или вставьте строку вручную.":
+                         mask.stateCode===3?"Вижу контур, но код не читается. Уберите блики, немного отодвиньте код и держите его неподвижно.":
+                         mask.suggestDistance?"Код пока не виден. Увеличьте его на экране или поднесите ближе. Проверьте освещение.":
+                         "Покажите QR-код моста Tor целиком. Оставьте светлую рамку вокруг кода."
+                }
+            }
+            ActionButton {x:16;y:16;symbol:"\ue5c4";hint:"Назад";onClicked:finder.close()}
+        }
+    }
     Sheet {
         id:editBridges
         property bool adding:false
@@ -2463,20 +2600,18 @@ ApplicationWindow {
                     enabled:!app.net.task;onClicked:present(qrFile)
                 }
                 ActionButton {
-                    Layout.fillWidth:true;engaged:app.net.task==="qr"
+                    objectName:"openCamera";Layout.fillWidth:true;engaged:finder.visible
                     text:engaged?"Стоп":"Камера";hint:engaged?"Остановить поиск":"Сканировать QR-код"
-                    enabled:!app.net.task || engaged;onClicked:engaged?backend.cancelTask():backend.scan("")
+                    enabled:!app.net.task;onClicked:{finder.open();backend.scan("")}
                 }
             }
-            Note {visible:app.net.task==="qr";text:"Поиск QR-кода · до 30 с"}
-            Image {source:app.net.frame;visible:!!app.net.frame;cache:false;Layout.preferredHeight:Math.min(140,app.height-394);Layout.fillWidth:true;fillMode:Image.PreserveAspectFit}
-            Editor {id:bridgeInput;label:"Список мостов";Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368)-(app.net.frame?app.height/6:0));placeholder:"obfs4 …"}
+            Editor {id:bridgeInput;label:"Список мостов";Layout.preferredHeight:Math.max(58,Math.min(212,app.height-368));placeholder:"obfs4 …"}
             RowLayout {
                 Item {Layout.fillWidth:true}
                 ActionButton {text:"Отмена";kind:"text";onClicked:editBridges.close()}
                 ActionButton {
                     objectName:"saveBridges";text:editBridges.adding?"Добавить":"Сохранить";kind:"filled"
-                    enabled:!editBridges.adding || !!bridgeInput.value.trim()
+                    enabled:app.net.task!=="qr" && (!editBridges.adding || !!bridgeInput.value.trim())
                     onClicked:{
                         if(editBridges.adding){
                             if(backend.saveBridges([editBridges.previous,bridgeInput.value].filter(Boolean).join("\n")))editBridges.close()

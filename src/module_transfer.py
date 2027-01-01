@@ -1,6 +1,7 @@
 """Streaming downloads. A transfer pinned to Dare never falls back to a direct connection."""
 import http.client
 import threading
+import socket
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -11,6 +12,7 @@ CHUNK = 16 * 1048576
 
 class Gate:
     def __init__(self):
+        self.stream=None
         self.cancel = threading.Event()
         self.ready = threading.Event()
         self.ready.set()
@@ -22,6 +24,12 @@ class Gate:
     def close(self):
         self.cancel.set()
         self.ready.set()
+        stream=self.stream
+        if stream is not None:
+            try:
+                stream.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -60,6 +68,10 @@ def download(url, path, length, progress, pause, port=None, *, segmented=False):
         req = urllib.request.Request(part, headers={'Range': f'bytes={local}-'} if local else {})
         try:
             with fetch(req, port) as response:
+                if isinstance(pause,Gate):
+                    pause.stream=getattr(getattr(getattr(response,'fp',None),'raw',None),'_sock',None)
+                    if pause.is_set():
+                        raise InterruptedError
                 if response.status == 200:
                     offset = start
                 elif response.status != 206 or not response.headers.get('Content-Range','').startswith(f'bytes {local}-'):
@@ -71,7 +83,7 @@ def download(url, path, length, progress, pause, port=None, *, segmented=False):
                     while offset < end:
                         if pause.is_set():
                             raise InterruptedError
-                        block = response.read(min(65536, end-offset))
+                        block = getattr(response,"read1",response.read)(min(65536, end-offset))
                         if not block:
                             raise OSError('Incomplete response')
                         if pause.is_set():

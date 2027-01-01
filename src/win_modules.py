@@ -158,6 +158,8 @@ class Modules(QObject):
 
     @Slot(str, str, bool)
     def report(self, key, message, done):
+        if not done and getattr(self,'discard',False):
+            message='Отменяем загрузку…'
         self.messages[key] = message
         if done:
             self.active = ''
@@ -183,8 +185,16 @@ class Modules(QObject):
             return False
 
     @Slot()
+    def cancelDownload(self):
+        if self.active and not self.discard:
+            self.discard=True
+            self.paused=False
+            self.pause.close()
+            self.report(self.active,'Отменяем загрузку…',False)
+
+    @Slot()
     def stop(self):
-        if not self.active:
+        if not self.active or self.discard:
             return
         self.paused = not self.paused
         if self.paused:
@@ -245,6 +255,7 @@ class Modules(QObject):
         if updates and updates.phase in ("loading","ready","applying"):
             self.parent().notice.emit("Сначала завершите обновление Dare")
             return
+        self.discard=False
         self.active = key
         self.pause = Gate()
         self.paused = False
@@ -267,6 +278,13 @@ class Modules(QObject):
                           else f'Проверьте сеть и доступ к папке Dare. Код ошибки {getattr(exc, "winerror", None) or exc.errno or "—"}.')
             except Exception:
                 result = 'Ошибка. Проверьте источник, сеть и права записи'
+            if self.discard and result!='Установлен':
+                try:
+                    if not isinstance(source,Path):
+                        (ROOT/(CAT[key]['name']+'.part')).unlink(missing_ok=True)
+                    result=''
+                except OSError:
+                    result='Загрузка отменена. Не удалось удалить временный файл.'
             self.update.emit(key, result, True)
 
         self.job = threading.Thread(target=run)

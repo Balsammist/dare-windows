@@ -32,6 +32,12 @@ def build(base, out, nsis):
     for name in ['LICENSE','THIRD_PARTY.md']:
         copy(root/name,name)
     copy(root/'QUICK.md','README.md')
+    # Stable version marker independent of the UI language and toolkit.
+    import re
+    version=re.search(r"^VERSION = '([^']+)'", (app/'runtime/update_client.py').read_text('utf8'),re.M)[1]
+    if f'versionLabel:"{version}"' not in (app/'runtime/quick/Main.qml').read_text('utf8'):
+        raise ValueError('version mismatch')
+    (app/'runtime/VERSION').write_text(version,'ascii')
     release = out/'Release'
     release.mkdir(exist_ok=True)
     archive = release/'Dare-Portable-x64.zip'
